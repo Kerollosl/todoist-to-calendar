@@ -1,6 +1,6 @@
 // Confirmation popover shown at the drop point: edit the title and times,
 // review the numbered tasks, then choose how to create the event.
-import { convertTimes, validateDraft } from "../core/draft";
+import { convertTimes, descriptionLines, validateDraft } from "../core/draft";
 import { formatDuration, plainTitle } from "../core/tasks";
 import { addDays, addMinutes, wallDiffMinutes } from "../core/time";
 import type { EventDraft, TaskRef } from "../shared/types";
@@ -122,7 +122,17 @@ export class ConfirmPopover {
     for (const note of req.notes) warnings.push(h("div", { class: "warn" }, icon("warning"), h("span", {}, note)));
 
     const list = h("ol", { class: "preview" });
-    for (const task of req.tasks) list.append(h("li", {}, plainTitle(task.content)));
+    for (const task of req.tasks) {
+      const bullets = descriptionLines(task.description ?? "");
+      list.append(
+        h(
+          "li",
+          {},
+          plainTitle(task.content),
+          bullets.length ? h("ul", { class: "preview-desc" }, ...bullets.map((line) => h("li", {}, line))) : null,
+        ),
+      );
+    }
 
     const form = h(
       "form",

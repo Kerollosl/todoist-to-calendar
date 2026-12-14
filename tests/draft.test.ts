@@ -17,6 +17,19 @@ describe("buildDescription", () => {
         "2. Read the spec (https://example.com/spec) — https://app.todoist.com/app/task/6X7rfFVPjhvv84XG",
     );
   });
+  it("puts each description line as a bullet under its task", () => {
+    const withDesc = [
+      { ...tasks[0]!, description: "- bring **notes**\n\n* check [doc](https://x.io)\nplain line" },
+      { ...tasks[1]!, description: "  " },
+    ];
+    expect(buildDescription(withDesc, false)).toBe(
+      "1. Email Sam about the report\n" +
+        "   • bring notes\n" +
+        "   • check doc (https://x.io)\n" +
+        "   • plain line\n" +
+        "2. Read the spec (https://example.com/spec)",
+    );
+  });
   it("handles a single task and keeps numbering past 9", () => {
     expect(buildDescription([tasks[0]!], false)).toBe("1. Email Sam about the report");
     const many = Array.from({ length: 11 }, (_, i) => ({ id: String(i), content: `T${i + 1}` }));

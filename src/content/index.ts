@@ -106,7 +106,7 @@ function boot(): void {
       }
       const settings = panel.currentSettings;
       const duration = totalDurationMinutes(tasks, settings.defaultDuration);
-      const refs: TaskRef[] = tasks.map((t) => ({ id: t.id, content: t.content, isRecurring: Boolean(t.due?.is_recurring) }));
+      const refs: TaskRef[] = tasks.map((t) => ({ id: t.id, content: t.content, description: t.description, isRecurring: Boolean(t.due?.is_recurring) }));
       const times = initialTimes(target, duration);
       overlay.announce(`Dropped on ${targetLabel(target, duration)}. Confirm the event details.`);
       const context = await send("calendar/context", {});

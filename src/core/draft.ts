@@ -4,12 +4,30 @@ import { plainTitle, taskUrl } from "./tasks";
 import { addDays, addMinutes, parseDate, parseWall, toRfc3339, toWall, wallDiffMinutes } from "./time";
 
 /**
- * Plain-text event description, one numbered task per line:
+ * Plain-text event description, one numbered task per line, with each line of
+ * the task's Todoist description as an indented bullet beneath it:
  *   1. Task title
+ *      • First description line
  *   2. Task title — https://app.todoist.com/app/task/…   (when includeLinks)
  */
-export function buildDescription(tasks: readonly Pick<TaskRef, "id" | "content">[], includeLinks: boolean): string {
-  return tasks.map((task, i) => `${i + 1}. ${plainTitle(task.content)}${includeLinks ? ` — ${taskUrl(task.id)}` : ""}`).join("\n");
+export function buildDescription(
+  tasks: readonly Pick<TaskRef, "id" | "content" | "description">[],
+  includeLinks: boolean,
+): string {
+  return tasks
+    .map((task, i) => {
+      const head = `${i + 1}. ${plainTitle(task.content)}${includeLinks ? ` — ${taskUrl(task.id)}` : ""}`;
+      return [head, ...descriptionLines(task.description ?? "").map((line) => `   • ${line}`)].join("\n");
+    })
+    .join("\n");
+}
+
+/** Each non-empty description line as plain text, without its own list marker. */
+export function descriptionLines(description: string): string[] {
+  return description
+    .split(/\r?\n/)
+    .map((line) => plainTitle(line.replace(/^\s*(?:[-*+•]|\[[ xX]?\])\s+/, "")))
+    .filter(Boolean);
 }
 
 /** Initial start/end for a drop target. All-day `end` is inclusive. */

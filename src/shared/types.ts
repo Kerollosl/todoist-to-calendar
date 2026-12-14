@@ -60,6 +60,8 @@ export type FilterSpec =
 export interface TaskRef {
   id: string;
   content: string;
+  /** Todoist task description; shown as bullets under the task in the event. */
+  description?: string;
   isRecurring: boolean;
 }
 

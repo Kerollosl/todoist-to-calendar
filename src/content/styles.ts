@@ -330,6 +330,7 @@ export const POPOVER_CSS = `
   background: var(--surface); font: 400 13px/20px var(--font); color: var(--muted);
 }
 .preview li { overflow-wrap: anywhere; padding-left: 2px; }
+.preview-desc { margin: 2px 0 0; padding-left: 18px; list-style: disc; color: var(--subtle); font-size: .92em; }
 .preview li::marker { color: var(--subtle); font-variant-numeric: tabular-nums; }
 .error {
   margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px; font: 400 13px/18px var(--font);
