@@ -80,19 +80,24 @@ function fillPrefs(settings: Settings): void {
   fields.topLinkUrl.value = settings.topLinkUrl;
 }
 
+/** The form as it stands, sanitized the same way it is stored. */
+function readPrefs(): Settings {
+  return sanitizeSettings({
+    defaultFilter: fields.defaultFilter.value,
+    customQuery: fields.customQuery.value,
+    defaultTitle: fields.defaultTitle.value,
+    defaultDuration: fields.defaultDuration.value,
+    includeLinks: fields.includeLinks.checked,
+    topLinkText: fields.topLinkText.value,
+    topLinkUrl: fields.topLinkUrl.value,
+  });
+}
+
 let saveTimer: number | undefined;
 function savePrefs(): void {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(async () => {
-    const settings = sanitizeSettings({
-      defaultFilter: fields.defaultFilter.value,
-      customQuery: fields.customQuery.value,
-      defaultTitle: fields.defaultTitle.value,
-      defaultDuration: fields.defaultDuration.value,
-      includeLinks: fields.includeLinks.checked,
-      topLinkText: fields.topLinkText.value,
-      topLinkUrl: fields.topLinkUrl.value,
-    });
+    const settings = readPrefs();
     await chrome.storage.sync.set(settings);
     if (fields.topLinkUrl.value.trim() && !settings.topLinkUrl) {
       setStatus(topLinkStatus, "That URL isn't valid (http or https only), so the link is hidden.", "bad");
@@ -110,11 +115,12 @@ for (const el of Object.values(fields)) {
   el.addEventListener("input", savePrefs);
   el.addEventListener("change", savePrefs);
 }
-// Re-show sanitized values (e.g. duration rounded to 5) when leaving a field.
-for (const el of [fields.defaultDuration, fields.defaultTitle, fields.topLinkText]) {
-  el.addEventListener("blur", async () => {
-    await new Promise((r) => setTimeout(r, 350));
-    fillPrefs(await getSettings());
+// Re-show the sanitized value (e.g. duration rounded to 5) when leaving a field.
+// Only that field, and from the form rather than from storage: the user is
+// usually already typing in the next one, and what they type there is not saved yet.
+for (const key of ["defaultDuration", "defaultTitle", "topLinkText"] as const) {
+  fields[key].addEventListener("blur", () => {
+    fields[key].value = String(readPrefs()[key]);
   });
 }
 
