@@ -6,7 +6,7 @@ import { describeCreate, describeUndo, safeEventLink } from "../core/results";
 import { totalDurationMinutes } from "../core/tasks";
 import { formatOffset, wallToUtcMs, zoneOffsetMinutes } from "../core/time";
 import { isContextAlive, send } from "../shared/messages";
-import type { CalendarContext, CreateResult, EventDraft, TaskRef } from "../shared/types";
+import type { CalendarContext, CreateResult, EventDraft, TaskRef, TodoistTask } from "../shared/types";
 import { readGridOffset } from "./calendarGeometry";
 import { attachDrag } from "./drag";
 import { DragSession, targetLabel } from "./dragSession";
@@ -82,6 +82,9 @@ function boot(): void {
     const rect = panel.rect();
     return rect ? [{ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }] : [];
   });
+  // What the drag in flight carries: fixed when it begins, so the event gets
+  // exactly the tasks the chip counted even if a refresh lands before the drop.
+  let dragged: TodoistTask[] = [];
   attachDrag(panel.listElement, {
     begin(id) {
       if (!isContextAlive()) {
@@ -89,9 +92,11 @@ function boot(): void {
         return 0;
       }
       panel.dispatch({ type: "dragStart", id });
-      const tasks = panel.selectedTasks();
-      session.start(tasks.length, totalDurationMinutes(tasks, panel.currentSettings.defaultDuration));
-      return tasks.length;
+      dragged = panel.selectedTasks();
+      if (dragged.length === 0) return 0;
+      panel.holdRenders(true);
+      session.start(dragged.length, totalDurationMinutes(dragged, panel.currentSettings.defaultDuration));
+      return dragged.length;
     },
     move(x, y) {
       session.move(x, y);
@@ -99,7 +104,8 @@ function boot(): void {
     async drop(x, y) {
       session.move(x, y);
       const target = session.finish();
-      const tasks = panel.selectedTasks();
+      const tasks = dragged;
+      panel.holdRenders(false);
       if (!target) {
         overlay.announce("Not on a calendar slot. Nothing was created.");
         return;
@@ -127,6 +133,7 @@ function boot(): void {
     },
     cancel() {
       session.cancel();
+      panel.holdRenders(false);
       overlay.announce("Drag cancelled.");
     },
   });

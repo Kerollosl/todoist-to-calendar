@@ -3,8 +3,19 @@
 //
 // pointerdown on a row → (moved ≥ 4px) begin → move… → pointerup = drop
 //                       (no movement)       → normal click (selection)
-// Escape or pointercancel cancels. Pointer capture keeps every move/up event
-// on our row, so Calendar's own grid handlers never see the gesture.
+// Escape or pointercancel cancels.
+//
+// The gesture is tracked on the window and, once it becomes a drag, the pointer
+// is captured by the LIST, never by the row: the panel replaces its rows when a
+// refresh lands, and a captured element that leaves the DOM silently drops the
+// capture and every listener on it (the drag chip then stays stuck on screen).
+// The list is never replaced. Capture keeps every move/up event on our own
+// element, so Calendar's grid handlers never see the gesture.
+//
+// Capture starts at the threshold, not at pointerdown, because Chrome sends the
+// click that follows a captured pointerup to the capturing element (verified in
+// Chromium 159, 2026-12-23): capturing earlier would turn every plain click on a
+// row into a click on the list, and selection would stop working.
 import { pushKeyHandler } from "./keys";
 
 const THRESHOLD_PX = 4;
@@ -19,9 +30,11 @@ export interface DragHandlers {
 
 export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
   let suppressClick = false;
+  /** Ends the gesture in flight, if any (a new pointerdown must not stack on an unfinished one). */
+  let abort: (() => void) | null = null;
 
-  // A drag ends with pointerup on the captured row, which also fires a click.
-  // Swallow that click so the drag doesn't toggle the row's selection.
+  // A drag ends with pointerup on the capturing list, which also fires a click.
+  // Swallow that click so the drag doesn't change the selection.
   list.addEventListener(
     "click",
     (event) => {
@@ -35,28 +48,28 @@ export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
 
   list.addEventListener("pointerdown", (down) => {
     if (down.button !== 0 || !down.isPrimary) return;
-    const row = (down.target as Element).closest<HTMLElement>(".row");
-    const id = row?.dataset.id;
-    if (!row || !id) return;
+    const id = (down.target as Element).closest<HTMLElement>(".row")?.dataset.id;
+    if (!id) return;
     down.preventDefault(); // no text selection, no native drag, no compat mousedown for Calendar
     list.focus({ preventScroll: true });
+    abort?.();
 
     const pointerId = down.pointerId;
     const startX = down.clientX;
     const startY = down.clientY;
     let dragging = false;
     let finished = false;
-    row.setPointerCapture(pointerId);
 
     const finish = () => {
       if (finished) return;
       finished = true;
-      row.removeEventListener("pointermove", onMove);
-      row.removeEventListener("pointerup", onUp);
-      row.removeEventListener("pointercancel", onCancel);
-      row.removeEventListener("lostpointercapture", onCancel);
+      abort = null;
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      list.removeEventListener("lostpointercapture", onCancel);
       removeKey();
-      if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId);
+      if (list.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId);
       list.classList.remove("dragging");
     };
     const onMove = (event: PointerEvent) => {
@@ -69,6 +82,11 @@ export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
         }
         dragging = true;
         list.classList.add("dragging");
+        try {
+          list.setPointerCapture(pointerId);
+        } catch {
+          // The pointer is already gone; the window listeners still end the gesture.
+        }
       }
       handlers.move(event.clientX, event.clientY);
     };
@@ -82,7 +100,8 @@ export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
         handlers.drop(event.clientX, event.clientY);
       }
     };
-    const onCancel = () => {
+    const onCancel = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
       const wasDragging = dragging;
       finish();
       if (wasDragging) handlers.cancel();
@@ -95,10 +114,17 @@ export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
       handlers.cancel();
       return true;
     });
+    abort = () => {
+      const wasDragging = dragging;
+      finish();
+      if (wasDragging) handlers.cancel();
+    };
 
-    row.addEventListener("pointermove", onMove);
-    row.addEventListener("pointerup", onUp);
-    row.addEventListener("pointercancel", onCancel);
-    row.addEventListener("lostpointercapture", onCancel);
+    // Capture phase on the window: the events arrive whichever element they
+    // target, before and after the list takes the capture.
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+    list.addEventListener("lostpointercapture", onCancel);
   });
 }

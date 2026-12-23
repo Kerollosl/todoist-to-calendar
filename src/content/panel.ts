@@ -75,6 +75,10 @@ export class Panel {
   private menuOpen = false;
   private pointerInside = false;
   private scrollFrame = 0;
+  /** What the last successful load returned, so an identical answer doesn't rebuild the list. */
+  private loadedSignature = "";
+  private renderHeld = false;
+  private renderPending = false;
 
   constructor(private readonly hooks: { onOpenChange: (open: boolean) => void }) {
     this.switcherIcon = h("span", { class: "switcher-icon", "aria-hidden": "true" }, icon("inbox"));
@@ -252,11 +256,21 @@ export class Panel {
     if (seq !== this.loadSeq) return; // a newer request superseded this one
     this.loading = false;
     if (result.ok) {
+      // Due labels ("Today", "Tomorrow") depend on the date, so a new day is a change too.
+      const signature = `${new Date().toDateString()}\n${JSON.stringify(result.data)}`;
+      const unchanged = !this.error && signature === this.loadedSignature;
+      this.loadedSignature = signature;
+      this.loadedAt = Date.now();
+      if (unchanged) {
+        // Most refreshes return what is already on screen. Leave the rows alone:
+        // rebuilding them would reset the scroll position for nothing.
+        this.renderStatus();
+        return;
+      }
       this.error = null;
       this.tasks = result.data.tasks;
       this.projects = result.data.projects;
       this.sections = result.data.sections ?? [];
-      this.loadedAt = Date.now();
       this.updateSwitcher();
     } else {
       this.error = result.error;
@@ -268,7 +282,19 @@ export class Panel {
   removeTasks(ids: readonly string[]): void {
     const gone = new Set(ids);
     this.tasks = this.tasks.filter((task) => !gone.has(task.id));
+    this.loadedSignature = ""; // the list no longer matches what was loaded
     this.render();
+  }
+
+  /**
+   * While a drag is in flight the list must stay as the user grabbed it: hold
+   * every re-render (a refresh landing, a completed task disappearing) until the
+   * drag ends, then render once.
+   */
+  holdRenders(hold: boolean): void {
+    if (hold === this.renderHeld) return;
+    this.renderHeld = hold;
+    if (!hold && this.renderPending) this.render();
   }
 
   /** Selected tasks in numbering order: page by page, then row by row. */
@@ -433,6 +459,7 @@ export class Panel {
     this.choice = choice;
     this.tasks = [];
     this.sections = [];
+    this.loadedSignature = "";
     this.sel = EMPTY_SELECTION;
     this.updateSwitcher();
     this.render();
@@ -535,6 +562,11 @@ export class Panel {
   }
 
   private render(): void {
+    if (this.renderHeld) {
+      this.renderPending = true;
+      return;
+    }
+    this.renderPending = false;
     const now = new Date();
     const query = this.search.trim();
     const visible = this.error ? [] : this.tasks.filter((t) => matchesSearch(t, this.projectName(t.project_id), query));
