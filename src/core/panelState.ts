@@ -31,6 +31,7 @@ export function noticeText(error: ErrorInfo): string {
     error.kind === "offline" ? "You're offline."
     : error.kind === "network" ? "Couldn't reach Todoist."
     : error.kind === "rate-limit" ? "Todoist rate limit reached."
+    : error.kind === "no-reply" ? "The extension didn't respond."
     : /[.!?]$/.test(error.message.trim()) ? error.message.trim()
     : `${error.message.trim()}.`;
   return `${what} Showing the last loaded tasks.`;

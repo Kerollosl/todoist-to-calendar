@@ -1,5 +1,5 @@
-// Human summaries of create/undo outcomes for the toast. Pure.
-import type { CreateResult, TaskRef, UndoResult } from "../shared/types";
+// Human summaries of create/undo outcomes for the toast and the popover. Pure.
+import type { CreateResult, ErrorInfo, TaskRef, UndoResult } from "../shared/types";
 import { plainTitle } from "./tasks";
 
 export interface Summary {
@@ -53,6 +53,31 @@ export function describeUndo(result: UndoResult, requestedDelete: boolean): Summ
   const problems = result.failed.length > 0 || Boolean(requestedDelete && result.eventError);
   const message = parts.length ? `Undone: ${parts.join(" and ")}` : problems ? "Undo didn't complete" : "Nothing to undo";
   return { tone: problems ? "error" : "success", message: message.charAt(0).toUpperCase() + message.slice(1), details };
+}
+
+/**
+ * How the popover presents a failed submit: the text, and whether offering
+ * "create" again is safe. `sent` is false when the request never left this tab.
+ *
+ * A request that went out and got no answer (the worker stopped, or the
+ * extension was reloaded mid-request) may still have created the event, so it
+ * is never offered as a plain retry: that is how one drop becomes two events.
+ */
+export function describeSubmitFailure(error: ErrorInfo, sent: boolean): { message: string; retryable: boolean } {
+  if (!sent || error.kind === "uncertain") return { message: error.message, retryable: false };
+  if (error.kind === "no-reply") {
+    return {
+      message: "The extension stopped responding, so the event may or may not have been created. Check your calendar and Todoist before trying again.",
+      retryable: false,
+    };
+  }
+  if (error.kind === "stale") {
+    return {
+      message: "Todoist → Calendar was updated mid-request, so the event may or may not have been created. Check your calendar and Todoist, then reload this tab.",
+      retryable: false,
+    };
+  }
+  return { message: error.message, retryable: true };
 }
 
 /** Only link to Google Calendar's own pages. */

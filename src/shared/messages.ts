@@ -52,6 +52,7 @@ export function isApiRequest(message: unknown): message is ApiRequest {
 }
 
 export const STALE_MESSAGE = "Todoist → Calendar was updated. Reload this tab to keep using it.";
+const NO_REPLY_MESSAGE = "The extension didn't respond. Try again.";
 
 /**
  * False once the extension has been reloaded or updated: this content script
@@ -65,19 +66,26 @@ export function isContextAlive(): boolean {
   }
 }
 
-/** Send a request to the service worker. Never throws: failures come back as `{ ok: false }`. */
+/**
+ * Send a request to the service worker. Never throws: failures come back as `{ ok: false }`.
+ *
+ * "no-reply" means the request went out and no answer came back (the worker was
+ * stopped or restarted mid-request). The worker may still have acted on it, so
+ * callers that create or change something must not treat it as "nothing happened".
+ */
 export async function send<K extends ApiType>(type: K, payload: Api[K]["req"]): Promise<Result<Api[K]["res"]>> {
   if (!isContextAlive()) return { ok: false, error: { kind: "stale", message: STALE_MESSAGE } };
   try {
     const response = (await chrome.runtime.sendMessage({ type, ...payload })) as Result<Api[K]["res"]> | undefined;
-    if (!response) return { ok: false, error: { kind: "bad-request", message: "No response from the extension." } };
+    if (!response) return { ok: false, error: { kind: "no-reply", message: NO_REPLY_MESSAGE } };
     return response;
   } catch (error) {
-    // Typically "Extension context invalidated" after the extension was reloaded.
+    // "Extension context invalidated" after the extension was reloaded; otherwise
+    // typically "The message port closed before a response was received."
     const message = error instanceof Error ? error.message : String(error);
     if (/context invalidated/i.test(message) || !isContextAlive()) {
       return { ok: false, error: { kind: "stale", message: STALE_MESSAGE } };
     }
-    return { ok: false, error: { kind: "bad-request", message } };
+    return { ok: false, error: { kind: "no-reply", message: NO_REPLY_MESSAGE } };
   }
 }

@@ -156,9 +156,10 @@ async function findEvent(token: string, id: string): Promise<CreatedEvent | null
 
 /**
  * events.insert, never retried blindly. If the outcome is ambiguous (network
- * failure, 5xx, 409), look the event up by its client-chosen ID to learn what
- * happened. If even that fails, report "uncertain" so the caller completes no
- * tasks and tells the user to check their calendar.
+ * failure, 5xx, 409, or a 2xx whose body can't be read), look the event up by
+ * its client-chosen ID to learn what happened. If even that fails, report
+ * "uncertain" so the caller completes no tasks and tells the user to check
+ * their calendar.
  */
 export async function insertEvent(token: string, body: CalendarEventBody): Promise<CreatedEvent> {
   let res: Response | null = null;
@@ -167,23 +168,35 @@ export async function insertEvent(token: string, body: CalendarEventBody): Promi
   } catch {
     res = null; // ambiguous: the request may or may not have reached Google
   }
+  let accepted = false;
   if (res?.ok) {
-    const event = (await res.json()) as { id: string; htmlLink?: string };
-    return { id: event.id, htmlLink: event.htmlLink };
+    try {
+      const event = (await res.json()) as { id?: unknown; htmlLink?: string };
+      // The ID is the one we sent; fall back to it if the answer leaves it out.
+      return { id: typeof event.id === "string" && event.id ? event.id : body.id, htmlLink: event.htmlLink };
+    } catch {
+      // A 2xx cut off mid-body, or not from Google at all. Reporting a plain
+      // failure here would invite a retry that creates a second event.
+      accepted = true;
+    }
+  } else {
+    if (res?.status === 401) throw new TokenRejected();
+    if (res && res.status < 500 && res.status !== 409) throw await definiteError(res, "Nothing was created.");
   }
-  if (res?.status === 401) throw new TokenRejected();
-  if (res && res.status < 500 && res.status !== 409) throw await definiteError(res, "Nothing was created.");
 
+  const uncertain = new ApiError({
+    kind: "uncertain",
+    service: "google",
+    message: "Couldn't confirm whether the event was created. Check your calendar before trying again. No tasks were checked off.",
+  });
+  let existing: CreatedEvent | null;
   try {
-    const existing = await findEvent(token, body.id);
-    if (existing) return existing;
+    existing = await findEvent(token, body.id);
   } catch {
-    throw new ApiError({
-      kind: "uncertain",
-      service: "google",
-      message: "Couldn't confirm whether the event was created. Check your calendar before trying again. No tasks were checked off.",
-    });
+    throw uncertain;
   }
+  if (existing) return existing;
+  if (accepted) throw uncertain; // a 2xx, yet no such event: we can't tell either way
   if (!res) throw networkError();
   throw await definiteError(res, "Nothing was created.");
 }

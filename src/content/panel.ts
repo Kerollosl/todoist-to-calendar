@@ -176,7 +176,7 @@ export class Panel {
     });
     const maybeRefresh = () => {
       if (!this.isOpen || document.visibilityState !== "visible") return;
-      const fixable = this.error && ["no-token", "auth", "offline", "network"].includes(this.error.kind);
+      const fixable = this.error && ["no-token", "auth", "offline", "network", "no-reply"].includes(this.error.kind);
       if (fixable || Date.now() - this.loadedAt > STALE_AFTER_MS) void this.refresh();
     };
     document.addEventListener("visibilitychange", maybeRefresh);

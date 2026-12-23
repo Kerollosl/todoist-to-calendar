@@ -16,7 +16,7 @@ describe("panelBody", () => {
     expect(panelBody({ hasLoaded: false, error: offline })).toEqual({ kind: "error", error: offline });
   });
   it("keeps a loaded list on screen when a refresh fails for a passing reason", () => {
-    for (const kind of ["offline", "network", "rate-limit", "http", "bad-request"] as const) {
+    for (const kind of ["offline", "network", "rate-limit", "http", "no-reply", "bad-request"] as const) {
       expect(panelBody({ hasLoaded: true, error: error(kind) }), kind).toEqual({ kind: "list", notice: error(kind) });
     }
   });
@@ -32,9 +32,10 @@ describe("noticeText", () => {
     expect(noticeText(offline)).toBe("You're offline. Showing the last loaded tasks.");
     expect(noticeText(error("network", "Couldn't reach Todoist. Check your connection and try again."))).toBe("Couldn't reach Todoist. Showing the last loaded tasks.");
     expect(noticeText(error("rate-limit", "Todoist rate limit reached. Try again in 30s."))).toBe("Todoist rate limit reached. Showing the last loaded tasks.");
+    expect(noticeText(error("no-reply", "The extension didn't respond. Try again."))).toBe("The extension didn't respond. Showing the last loaded tasks.");
   });
   it("falls back to the error's own message as a sentence", () => {
     expect(noticeText(error("http", "Todoist error 500"))).toBe("Todoist error 500. Showing the last loaded tasks.");
-    expect(noticeText(error("bad-request", "No response from the extension. "))).toBe("No response from the extension. Showing the last loaded tasks.");
+    expect(noticeText(error("http", "Couldn't find your Todoist Inbox. "))).toBe("Couldn't find your Todoist Inbox. Showing the last loaded tasks.");
   });
 });

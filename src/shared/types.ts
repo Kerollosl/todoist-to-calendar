@@ -87,6 +87,7 @@ export type ErrorKind =
   | "network" // request failed in flight
   | "http" // any other non-2xx
   | "uncertain" // a mutation may or may not have happened
+  | "no-reply" // the service worker never answered; for a mutation, the outcome is unknown
   | "google-not-configured" // no OAuth client ID built into the manifest
   | "google-auth" // could not get a Google token
   | "bad-request" // invalid message / input

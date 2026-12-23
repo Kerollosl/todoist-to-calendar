@@ -2,7 +2,7 @@
 // the drag/drop + confirm UI inside one closed shadow root.
 import { h, icon } from "./dom";
 import { initialTimes } from "../core/draft";
-import { describeCreate, describeUndo, safeEventLink } from "../core/results";
+import { describeCreate, describeSubmitFailure, describeUndo, safeEventLink } from "../core/results";
 import { totalDurationMinutes } from "../core/tasks";
 import { formatOffset, wallToUtcMs, zoneOffsetMinutes } from "../core/time";
 import { isContextAlive, send } from "../shared/messages";
@@ -157,8 +157,9 @@ function boot(): void {
   }
 
   async function submitDraft(draft: EventDraft, complete: boolean): Promise<SubmitOutcome> {
+    const sent = isContextAlive(); // send() refuses up front once the extension has been reloaded
     const result = await send("event/create", { draft, complete });
-    if (!result.ok) return { ok: false, message: result.error.message, retryable: result.error.kind !== "uncertain" };
+    if (!result.ok) return { ok: false, ...describeSubmitFailure(result.error, sent) };
     showCreateResult(result.data, draft, complete);
     return { ok: true };
   }

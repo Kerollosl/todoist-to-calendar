@@ -27,7 +27,7 @@ Unofficial. Not affiliated with Todoist (Doist) or Google.
 ## How it behaves when things go wrong
 
 - **Tasks are completed only after Google confirms the event exists.** If event creation fails, nothing in Todoist changes.
-- **Uncertain outcomes are checked, not retried.** Each event gets a client-chosen ID. If the insert's response is lost (network error, 5xx), the extension looks the event up by that ID. If it still can't tell, it completes nothing and tells you to check your calendar.
+- **Uncertain outcomes are checked, not retried.** Each event gets a client-chosen ID. If the insert's response is lost or unreadable (network error, 5xx, a cut-off reply), the extension looks the event up by that ID. If it still can't tell, it completes nothing and tells you to check your calendar. The same goes when the extension's own background worker stops answering mid-request: the popover says the event may or may not exist and does not offer a blind retry.
 - **Tasks are closed one at a time and never retried silently.** A rate limit, auth error or lost connection stops the run. The toast names every task that failed or wasn't attempted.
 - **Undo** reopens the completed tasks and deletes the event. **Reopen tasks only** keeps the event. Recurring tasks can't be un-advanced: completing one moves it to its next date, and the toast says so.
 - **Without Google access**, a drop opens a prefilled `calendar.google.com/calendar/render?action=TEMPLATE` page instead, and tasks are never checked off, because the event isn't real until you save it.

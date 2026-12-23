@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { describeCreate, describeUndo, safeEventLink } from "../src/core/results";
-import type { CreateResult, TaskRef } from "../src/shared/types";
+import { describeCreate, describeSubmitFailure, describeUndo, safeEventLink } from "../src/core/results";
+import type { CreateResult, ErrorInfo, ErrorKind, TaskRef } from "../src/shared/types";
 
 const a: TaskRef = { id: "a", content: "Write **report**", isRecurring: false };
 const b: TaskRef = { id: "b", content: "Water plants", isRecurring: true };
@@ -71,5 +71,40 @@ describe("safeEventLink", () => {
     expect(safeEventLink("javascript:alert(1)")).toBeNull();
     expect(safeEventLink("https://evil.example/calendar")).toBeNull();
     expect(safeEventLink(undefined)).toBeNull();
+  });
+});
+
+describe("describeSubmitFailure", () => {
+  const error = (kind: ErrorKind, message = `${kind} message`): ErrorInfo => ({ kind, message });
+
+  it("offers a retry after a definite failure", () => {
+    for (const kind of ["http", "rate-limit", "offline", "network", "google-auth", "bad-request"] as const) {
+      expect(describeSubmitFailure(error(kind), true), kind).toEqual({ message: `${kind} message`, retryable: true });
+    }
+  });
+  it("never offers a retry when the outcome is unknown", () => {
+    expect(describeSubmitFailure(error("uncertain", "Couldn't confirm whether the event was created."), true)).toEqual({
+      message: "Couldn't confirm whether the event was created.",
+      retryable: false,
+    });
+  });
+  it("treats a lost reply as unknown, not as a failure", () => {
+    const lost = describeSubmitFailure(error("no-reply", "The extension didn't respond. Try again."), true);
+    expect(lost.retryable).toBe(false);
+    expect(lost.message).toMatch(/may or may not have been created/);
+    expect(lost.message).toMatch(/Check your calendar/);
+    expect(lost.message).not.toMatch(/Try again\./);
+  });
+  it("treats an extension reload mid-request as unknown too", () => {
+    const stale = describeSubmitFailure(error("stale", "Todoist → Calendar was updated. Reload this tab to keep using it."), true);
+    expect(stale.retryable).toBe(false);
+    expect(stale.message).toMatch(/may or may not have been created/);
+    expect(stale.message).toMatch(/reload this tab/);
+  });
+  it("says plainly that nothing was sent when the tab was already stale", () => {
+    expect(describeSubmitFailure(error("stale", "Todoist → Calendar was updated. Reload this tab to keep using it."), false)).toEqual({
+      message: "Todoist → Calendar was updated. Reload this tab to keep using it.",
+      retryable: false,
+    });
   });
 });
