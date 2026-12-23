@@ -42,7 +42,7 @@ export const ICONS = {
   clock: `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
   inbox: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 13.5 6.2 6a1.5 1.5 0 0 1 1.4-1h8.8a1.5 1.5 0 0 1 1.4 1L20 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 13.5h4.5l1 2h5l1-2H20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
   hash: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15M4 15h15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
-  today: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 9.5h16" stroke="currentColor" stroke-width="1.7"/><text x="12" y="17.6" text-anchor="middle" font-size="7.5" font-family="Arial, sans-serif" font-weight="700" fill="currentColor">${new Date().getDate()}</text></svg>`,
+  today: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 9.5h16" stroke="currentColor" stroke-width="1.7"/><text x="12" y="17.6" text-anchor="middle" font-size="7.5" font-family="Arial, sans-serif" font-weight="700" fill="currentColor">{day}</text></svg>`,
   upcoming: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 9.5h16M8 13h2M12 13h2M16 13h0M8 16.5h2M12 16.5h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`,
   filter: `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 6h14l-5.5 6.5V18l-3 1.5v-7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
   notes: `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
@@ -51,5 +51,7 @@ export const ICONS = {
 } as const;
 
 export function icon(name: keyof typeof ICONS): SVGElement {
-  return svg(ICONS[name]);
+  // The Today icon shows the day of the month. Fill it in when the icon is made,
+  // not when this script loads: a Calendar tab stays open across midnights.
+  return svg(name === "today" ? ICONS.today.replace("{day}", String(new Date().getDate())) : ICONS[name]);
 }
