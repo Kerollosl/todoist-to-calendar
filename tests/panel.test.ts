@@ -52,6 +52,56 @@ beforeEach(() => {
   sendMessage.mockClear();
 });
 
+/** A reply the test resolves by hand, to look at the panel while a load is in flight. */
+function deferred() {
+  let resolve!: (value: Result<ListData>) => void;
+  const promise = new Promise<Result<ListData>>((r) => (resolve = r));
+  reply = () => promise;
+  return { answer: (value: ListData) => resolve({ ok: true, data: value }), fail: (error: ErrorInfo) => resolve({ ok: false, error }) };
+}
+const view = (panel: InstanceType<typeof Panel>) => ({
+  skeleton: panel.el.querySelector(".status.skeleton:not([hidden])") !== null,
+  empty: panel.listElement.querySelector(".empty")?.textContent ?? null,
+  listHidden: panel.listElement.hidden,
+  footer: panel.el.querySelector(".foot .count")!.textContent,
+});
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("Panel loading states", () => {
+  it("shows only the skeleton until the first load answers", async () => {
+    const load = deferred();
+    const panel = new Panel({ onOpenChange: vi.fn() });
+    document.body.replaceChildren(panel.el);
+    await panel.show();
+    expect(view(panel)).toEqual({ skeleton: true, empty: null, listHidden: true, footer: "" });
+    load.answer(data([]));
+    await settle();
+    expect(view(panel)).toMatchObject({ skeleton: false, empty: "All clear. No tasks here.", listHidden: false });
+  });
+
+  it("keeps an empty view's message while it refreshes", async () => {
+    const { panel } = await openPanel(data([]));
+    const load = deferred();
+    const refreshing = panel.refresh();
+    expect(view(panel)).toMatchObject({ skeleton: false, empty: "All clear. No tasks here.", listHidden: false });
+    load.answer(data([]));
+    await refreshing;
+    expect(view(panel)).toMatchObject({ skeleton: false, empty: "All clear. No tasks here.", listHidden: false });
+  });
+
+  it("goes back to the skeleton when another view is picked", async () => {
+    const { panel, ids } = await openPanel(data([task("t1")]));
+    const load = deferred();
+    panel.el.querySelector<HTMLElement>(".switcher")!.click();
+    panel.el.querySelector<HTMLElement>('.menu [data-value="preset:today"]')!.click();
+    expect(view(panel)).toEqual({ skeleton: true, empty: null, listHidden: true, footer: "" });
+    load.answer(data([task("t9")]));
+    await settle();
+    expect(ids()).toEqual(["t9"]);
+    expect(view(panel).skeleton).toBe(false);
+  });
+});
+
 describe("Panel refresh", () => {
   it("lists the loaded tasks", async () => {
     const { ids } = await openPanel(data([task("t1"), task("t2")]));

@@ -19,6 +19,7 @@ import {
   type FilterChoice,
   type FilterPreset,
 } from "../core/filters";
+import { panelBody, type PanelBody } from "../core/panelState";
 import { buildPages, pageOrder, type Page, type Row } from "../core/sections";
 import { EMPTY_SELECTION, reduceSelection, selectedInOrder, type SelectionAction, type SelectionState } from "../core/selection";
 import { descriptionPreview, dueInfo, formatDuration, plainTitle, priorityLabel, projectColor, projectOrder, taskDurationMinutes } from "../core/tasks";
@@ -64,6 +65,8 @@ export class Panel {
   private projects: TodoistProject[] = [];
   private sections: TodoistSection[] = [];
   private loading = false;
+  /** The current view has loaded at least once (an empty list is then really empty). */
+  private hasLoaded = false;
   private error: ErrorInfo | null = null;
   private loadSeq = 0;
   private loadedAt = 0;
@@ -261,6 +264,7 @@ export class Panel {
       const unchanged = !this.error && signature === this.loadedSignature;
       this.loadedSignature = signature;
       this.loadedAt = Date.now();
+      this.hasLoaded = true;
       if (unchanged) {
         // Most refreshes return what is already on screen. Leave the rows alone:
         // rebuilding them would reset the scroll position for nothing.
@@ -459,6 +463,7 @@ export class Panel {
     this.choice = choice;
     this.tasks = [];
     this.sections = [];
+    this.hasLoaded = false;
     this.loadedSignature = "";
     this.sel = EMPTY_SELECTION;
     this.updateSwitcher();
@@ -561,6 +566,10 @@ export class Panel {
     return project ? (project.inbox_project ? "Inbox" : project.name) : "";
   }
 
+  private body(): PanelBody {
+    return panelBody({ hasLoaded: this.hasLoaded, error: this.error });
+  }
+
   private render(): void {
     if (this.renderHeld) {
       this.renderPending = true;
@@ -569,20 +578,20 @@ export class Panel {
     this.renderPending = false;
     const now = new Date();
     const query = this.search.trim();
-    const visible = this.error ? [] : this.tasks.filter((t) => matchesSearch(t, this.projectName(t.project_id), query));
+    const showList = this.body().kind === "list";
+    const visible = showList ? this.tasks.filter((t) => matchesSearch(t, this.projectName(t.project_id), query)) : [];
     const layout = this.choice && ("projectId" in this.choice || this.choice.preset === "inbox") ? "sections" : "list";
-    this.pages =
-      this.error || (this.loading && this.tasks.length === 0)
-        ? []
-        : buildPages({
-            tasks: visible,
-            sections: this.sections,
-            projects: this.projects,
-            layout,
-            listOrder: this.choice ? sortModeFor(this.choice) : "due",
-            searching: query.length > 0,
-            title: this.currentItem()?.label ?? "Tasks",
-          });
+    this.pages = showList
+      ? buildPages({
+          tasks: visible,
+          sections: this.sections,
+          projects: this.projects,
+          layout,
+          listOrder: this.choice ? sortModeFor(this.choice) : "due",
+          searching: query.length > 0,
+          title: this.currentItem()?.label ?? "Tasks",
+        })
+      : [];
 
     // Tabs
     this.tabs.replaceChildren(
@@ -623,6 +632,8 @@ export class Panel {
       this.track.scrollTo({ left: index * this.track.clientWidth, behavior: "auto" });
     });
     this.setPage(index, true);
+    // setPage does nothing without pages; the footer and cursor must still let go of the old list.
+    if (this.pages.length === 0) this.applySelection();
     this.renderStatus();
   }
 
@@ -676,7 +687,7 @@ export class Panel {
     const status = this.status;
     status.replaceChildren();
     status.hidden = true;
-    if (this.loading && this.tasks.length === 0 && !this.error) {
+    if (this.body().kind === "skeleton") {
       status.hidden = false;
       status.classList.add("skeleton");
       status.setAttribute("aria-label", "Loading tasks");

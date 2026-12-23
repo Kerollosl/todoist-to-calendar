@@ -232,8 +232,9 @@ export const PANEL_CSS = `
 .row[aria-selected="true"] .sel-mark { opacity: 1; transform: scale(1); }
 
 /* ---- footer ---- */
+/* margin-top: auto keeps the footer at the bottom while the list is hidden (loading, error). */
 .foot {
-  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 8px 6px 16px;
+  display: flex; align-items: center; gap: 8px; min-height: 48px; margin-top: auto; padding: 6px 8px 6px 16px;
   border-top: 1px solid var(--divider); font: 400 12px/16px var(--font); color: var(--subtle);
 }
 .foot .count { flex: 1; }
