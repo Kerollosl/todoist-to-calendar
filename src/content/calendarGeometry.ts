@@ -146,7 +146,9 @@ export function autoScrollDelta(layout: Layout, x: number, y: number, edge = 48,
 
 /** "GMT-05", "GMT+05:30", "GMT-5" (the label in the grid's hour gutter) → minutes. */
 export function parseGmtLabel(text: string): number | null {
-  const match = /^GMT([+-−])(\d{1,2})(?::?(\d{2}))?$/.exec(text.trim());
+  // "+", "-" or the typographic minus "−". The hyphen is escaped: bare, "+-−" is a
+  // range that also takes digits, letters and ":", and "GMT05" parsed as GMT−5.
+  const match = /^GMT([+\-−])(\d{1,2})(?::?(\d{2}))?$/.exec(text.trim());
   if (!match) return text.trim() === "GMT" ? 0 : null;
   const sign = match[1] === "+" ? 1 : -1;
   return sign * (Number(match[2]) * 60 + Number(match[3] ?? 0));

@@ -160,6 +160,13 @@ describe("parseGmtLabel", () => {
     expect(parseGmtLabel("GMT")).toBe(0);
     expect(parseGmtLabel("Tuesday")).toBeNull();
   });
+  it("takes only a plus or minus sign after GMT", () => {
+    // The sign class used to be the range "+" to "−", which also matched digits, letters and ":".
+    expect(parseGmtLabel("GMT05")).toBeNull();
+    expect(parseGmtLabel("GMT:30")).toBeNull();
+    expect(parseGmtLabel("GMTA5")).toBeNull();
+    expect(parseGmtLabel("GMT.5")).toBeNull();
+  });
 });
 
 describe("autoScrollDelta", () => {
