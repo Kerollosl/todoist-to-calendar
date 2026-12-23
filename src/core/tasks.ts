@@ -102,11 +102,27 @@ export function projectOrder(projects: readonly TodoistProject[]): Map<string, n
   return order;
 }
 
+/**
+ * A timed due date as the moment the browser shows it at, or null when the task
+ * has a date only (or the time can't be read). A trailing "Z" or offset means a
+ * fixed-zone time stored in UTC; anything else is floating local time.
+ */
+function dueMoment(due: TodoistDue): Date | null {
+  const stamp = due.datetime ?? (due.date.length > 10 ? due.date : null);
+  if (!stamp) return null;
+  const parsed = /Z$|[+-]\d\d:\d\d$/.test(stamp) ? new Date(stamp) : new Date(stamp.slice(0, 19));
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 function dueSortKey(task: TodoistTask): string {
   if (!task.due) return "9999-99-99T99:99";
-  const dt = task.due.datetime ?? task.due.date;
+  // Sort on the local clock, the one the row's label is written in. Comparing
+  // the raw strings put a UTC "01:00Z" (8 PM the evening before in New York)
+  // after that evening's floating times, and on the next day.
+  const at = dueMoment(task.due);
+  if (at) return `${isoDate(at)}T${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
   // Date-only tasks sort before timed ones on the same day (" " sorts before digits).
-  return dt.length > 10 ? dt.slice(0, 16) : `${dt.slice(0, 10)}T `;
+  return `${task.due.date.slice(0, 10)}T `;
 }
 
 export function sortTasks(tasks: readonly TodoistTask[], mode: "manual" | "due"): TodoistTask[] {
@@ -169,14 +185,10 @@ export function dueInfo(due: TodoistDue | null, now: Date, locale?: string): Due
   const today = isoDate(now);
   let dateOnly = due.date.slice(0, 10);
   let time: string | null = null;
-  const stamp = due.datetime ?? (due.date.length > 10 ? due.date : null);
-  if (stamp) {
-    // A trailing "Z" means a fixed-zone time stored in UTC; otherwise it is floating local time.
-    const parsed = /Z$|[+-]\d\d:\d\d$/.test(stamp) ? new Date(stamp) : new Date(stamp.slice(0, 19));
-    if (!Number.isNaN(parsed.getTime())) {
-      dateOnly = isoDate(parsed);
-      time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(parsed);
-    }
+  const at = dueMoment(due);
+  if (at) {
+    dateOnly = isoDate(at);
+    time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at);
   }
   let label: string;
   if (dateOnly === today) label = "Today";
