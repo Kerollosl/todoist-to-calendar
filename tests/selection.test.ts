@@ -76,6 +76,13 @@ describe("keyboard", () => {
     expect(cleared.anchor).toBeNull();
     expect(cleared.active).toBe("b");
   });
+  it("select all adds the visible page to picks made on other pages", () => {
+    // The panel hands the reducer one page at a time; "x" and "y" were picked on another page.
+    const elsewhere: SelectionState = { selected: new Set(["x", "y"]), anchor: "y", active: null };
+    const state = reduceSelection(elsewhere, { type: "selectAll" }, ["a", "b"]);
+    expect([...state.selected].sort()).toEqual(["a", "b", "x", "y"]);
+    expect(selectedInOrder(state, ["x", "y", "a", "b", "c"])).toEqual(["x", "y", "a", "b"]);
+  });
   it("does nothing on an empty list", () => {
     expect(run([{ type: "move", to: "next", extend: false }, { type: "toggleActive" }], EMPTY_SELECTION, [])).toBe(EMPTY_SELECTION);
   });

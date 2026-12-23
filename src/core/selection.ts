@@ -5,7 +5,7 @@
 //   shift+click      adds the range from the anchor to the clicked task
 //   ↑/↓ Home/End     move the keyboard cursor; with shift, extend the range
 //   Space            toggles the task under the cursor
-//   cmd/ctrl+A       selects every visible task
+//   cmd/ctrl+A       adds every visible task to the selection
 //   dragStart        dragging an unselected task selects just that task
 
 export interface SelectionState {
@@ -75,7 +75,8 @@ export function reduceSelection(state: SelectionState, action: SelectionAction, 
       return { selected: toggled(state.selected, active), anchor: active, active };
     }
     case "selectAll":
-      return { ...state, selected: new Set(order) };
+      // `order` is the visible page only; picks made on other pages stay, as with shift-ranges.
+      return { ...state, selected: new Set([...state.selected, ...order]) };
     case "clear":
       return { ...state, selected: new Set(), anchor: null };
     case "dragStart":
