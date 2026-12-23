@@ -37,6 +37,20 @@ describe("plainTitle", () => {
   it("leaves single underscores and asterisks alone", () => {
     expect(plainTitle("fix snake_case and 2*3")).toBe("fix snake_case and 2*3");
   });
+  it("keeps double underscores that belong to a name, not to bold text", () => {
+    expect(plainTitle("Fix imports in __init__.py")).toBe("Fix imports in __init__.py");
+    expect(plainTitle("Call __init__(self) first")).toBe("Call __init__(self) first");
+    expect(plainTitle("rename my__private__field")).toBe("rename my__private__field");
+    expect(plainTitle("see foo__bar__")).toBe("see foo__bar__");
+    expect(plainTitle("__init__.py and __main__.py")).toBe("__init__.py and __main__.py");
+  });
+  it("still strips double underscores used as bold", () => {
+    expect(plainTitle("__Urgent__ call the bank")).toBe("Urgent call the bank");
+    expect(plainTitle("Pay rent (__today__).")).toBe("Pay rent (today).");
+    expect(plainTitle("__one__, __two__")).toBe("one, two");
+    expect(plainTitle("__init__.py is __important__")).toBe("__init__.py is important");
+    expect(plainTitle("__two words__ and __snake_case__")).toBe("two words and snake_case");
+  });
 });
 
 describe("durations", () => {

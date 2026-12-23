@@ -7,6 +7,15 @@ export function taskUrl(id: string): string {
 }
 
 /**
+ * `__bold__`, but not the double underscores of a name. As in Markdown, the
+ * markers must not sit inside a word (`my__private__field`). Beyond Markdown,
+ * a closing marker followed by `.ext` or `(` is read as code (`__init__.py`,
+ * `__init__(self)`): the output is plain text, where losing bold costs nothing
+ * and losing those underscores changes what the task says.
+ */
+const UNDERSCORE_BOLD = /(?<![A-Za-z0-9_])__(?=\S)((?:(?!__).)+?)(?<=\S)__(?![A-Za-z0-9_(]|\.[A-Za-z0-9_])/g;
+
+/**
  * Todoist titles are lightweight markdown. Turn them into plain text for the
  * panel and the event description: `[text](url)` → `text (url)`, and drop
  * `**bold**`, `__bold__`, `~~strike~~` and `` `code` `` markers.
@@ -18,7 +27,7 @@ export function plainTitle(content: string): string {
       return !label || label === url ? url : `${label} (${url})`;
     })
     .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/__(.+?)__/g, "$1")
+    .replace(UNDERSCORE_BOLD, "$1")
     .replace(/~~(.+?)~~/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\s+/g, " ")
