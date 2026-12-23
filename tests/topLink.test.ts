@@ -9,6 +9,23 @@ describe("normalizeLinkUrl", () => {
     expect(normalizeLinkUrl(" http://a.b/c?d=1 ")).toBe("http://a.b/c?d=1");
     expect(normalizeLinkUrl("https://app.todoist.com/app/today")).toBe("https://app.todoist.com/app/today");
   });
+  it("reads host:port as a host with a port, not as a URL scheme", () => {
+    expect(normalizeLinkUrl("example.com:8443/board?x=1")).toBe("https://example.com:8443/board?x=1");
+    expect(normalizeLinkUrl("localhost:3000")).toBe("http://localhost:3000/");
+    expect(normalizeLinkUrl("localhost:3000/board#top")).toBe("http://localhost:3000/board#top");
+    expect(normalizeLinkUrl("[::1]:3000")).toBe("http://[::1]:3000/");
+  });
+  it("assumes http for this machine and https everywhere else", () => {
+    expect(normalizeLinkUrl("localhost")).toBe("http://localhost/");
+    expect(normalizeLinkUrl("127.0.0.1:8080/x")).toBe("http://127.0.0.1:8080/x");
+    expect(normalizeLinkUrl("localhost.example.com")).toBe("https://localhost.example.com/");
+    expect(normalizeLinkUrl("https://localhost:3000")).toBe("https://localhost:3000/"); // a typed scheme wins
+  });
+  it("does not mistake a scheme for a host with a port", () => {
+    expect(normalizeLinkUrl("javascript:1")).toBe("");
+    expect(normalizeLinkUrl("tel:5551234")).toBe("");
+    expect(normalizeLinkUrl("mailto:a@b.co")).toBe("");
+  });
   it("rejects other schemes and junk", () => {
     expect(normalizeLinkUrl("javascript:alert(1)")).toBe("");
     expect(normalizeLinkUrl("data:text/html,hi")).toBe("");

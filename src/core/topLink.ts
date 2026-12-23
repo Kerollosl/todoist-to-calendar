@@ -4,15 +4,26 @@
 export const TOP_LINK_TEXT_MAX = 60;
 
 /**
- * Normalize a user-typed URL. Bare hosts get https://. Only http(s) is allowed,
- * so a stored value can never become javascript:, data: or similar. Returns ""
- * when the input is empty or not a usable URL.
+ * "example.com:8080/x" or "localhost:3000": a host with a port, although it
+ * has the shape of a URL scheme ("localhost:"). Only hosts that cannot be
+ * mistaken for a real scheme count: localhost, a dotted name, a bracketed IPv6
+ * address. So "tel:5551234" and "javascript:1" stay schemes and are refused.
+ */
+const HOST_WITH_PORT = /^(?:localhost|\[[0-9a-f:.]+\]|[^\s/:?#@]+\.[^\s/:?#@]+):\d{1,5}(?:[/?#]|$)/i;
+/** This machine. A dev server there almost never speaks https. */
+const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?:[:/?#]|$)/i;
+
+/**
+ * Normalize a user-typed URL. Bare hosts get https:// (http:// for localhost).
+ * Only http(s) is allowed, so a stored value can never become javascript:,
+ * data: or similar. Returns "" when the input is empty or not a usable URL.
  */
 export function normalizeLinkUrl(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 2000) return "";
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !HOST_WITH_PORT.test(trimmed);
+  const withScheme = hasScheme ? trimmed : `${LOOPBACK.test(trimmed) ? "http" : "https"}://${trimmed}`;
   let url: URL;
   try {
     url = new URL(withScheme);
