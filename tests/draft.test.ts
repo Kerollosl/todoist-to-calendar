@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDescription, buildEventBody, convertTimes, initialTimes, newEventId, validateDraft } from "../src/core/draft";
+import { buildDescription, buildEventBody, convertTimes, descriptionLines, initialTimes, newEventId, validateDraft } from "../src/core/draft";
 import type { EventDraft } from "../src/shared/types";
 
 const tasks = [
@@ -34,6 +34,28 @@ describe("buildDescription", () => {
     expect(buildDescription([tasks[0]!], false)).toBe("1. Email Sam about the report");
     const many = Array.from({ length: 11 }, (_, i) => ({ id: String(i), content: `T${i + 1}` }));
     expect(buildDescription(many, false).split("\n").at(-1)).toBe("11. T11");
+  });
+});
+
+describe("descriptionLines", () => {
+  it("drops list markers and empty lines", () => {
+    expect(descriptionLines("- one\n\n* two\n+ three\n• four\nplain")).toEqual(["one", "two", "three", "four", "plain"]);
+  });
+  it("drops a checkbox, with or without a bullet in front of it", () => {
+    expect(descriptionLines("- [ ] buy milk\n* [x] call Sam\n  - [X] nested\n[ ] bare box\n- [] empty box")).toEqual([
+      "buy milk",
+      "call Sam",
+      "nested",
+      "bare box",
+      "empty box",
+    ]);
+  });
+  it("leaves links and brackets that are not checkboxes", () => {
+    expect(descriptionLines("- [docs](https://x.io)\n[x](https://y.io) marks the spot\n- [later] maybe")).toEqual([
+      "docs (https://x.io)",
+      "x (https://y.io) marks the spot",
+      "[later] maybe",
+    ]);
   });
 });
 

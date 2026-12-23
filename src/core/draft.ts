@@ -22,11 +22,14 @@ export function buildDescription(
     .join("\n");
 }
 
+/** A leading bullet, checkbox, or both: "- ", "[ ] ", "- [x] ". */
+const LIST_MARKER = /^\s*(?:[-*+•]\s+(?:\[[ xX]?\]\s+)?|\[[ xX]?\]\s+)/;
+
 /** Each non-empty description line as plain text, without its own list marker. */
 export function descriptionLines(description: string): string[] {
   return description
     .split(/\r?\n/)
-    .map((line) => plainTitle(line.replace(/^\s*(?:[-*+•]|\[[ xX]?\])\s+/, "")))
+    .map((line) => plainTitle(line.replace(LIST_MARKER, "")))
     .filter(Boolean);
 }
 
