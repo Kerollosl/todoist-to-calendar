@@ -102,6 +102,91 @@ describe("Panel loading states", () => {
   });
 });
 
+describe("Panel when a refresh fails", () => {
+  const network: ErrorInfo = { kind: "network", service: "todoist", message: "Couldn't reach Todoist. Check your connection and try again." };
+  const status = (panel: InstanceType<typeof Panel>) => {
+    const el = panel.el.querySelector<HTMLElement>(".status")!;
+    return el.hidden ? null : { text: el.querySelector("p")?.textContent, button: el.querySelector("button")?.textContent, notice: el.classList.contains("notice") };
+  };
+
+  it("keeps the loaded list and the selection, with a one-line notice and a retry", async () => {
+    const { panel, rows, ids } = await openPanel(data([task("t1"), task("t2"), task("t3")]));
+    rows()[1]!.click();
+    const before = rows();
+    fail(network);
+    await panel.refresh();
+    expect(rows()[0]).toBe(before[0]); // not rebuilt
+    expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
+    expect(status(panel)).toEqual({ text: "Couldn't reach Todoist. Showing the last loaded tasks.", button: "Try again", notice: true });
+    expect(view(panel).footer).toBe("1 selected · drag onto the calendar");
+
+    ok(data([task("t1"), task("t2"), task("t3")]));
+    panel.el.querySelector<HTMLElement>(".status button")!.click();
+    await vi.waitFor(() => expect(status(panel)).toBeNull());
+    expect(ids()).toEqual(["t1", "t2", "t3"]);
+    expect(rows()[0]).toBe(before[0]);
+    expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
+  });
+
+  it("shows the full error when nothing was loaded yet", async () => {
+    fail(network);
+    const panel = new Panel({ onOpenChange: vi.fn() });
+    document.body.replaceChildren(panel.el);
+    await panel.show();
+    await vi.waitFor(() => expect(status(panel)).toEqual({ text: network.message, button: "Try again", notice: false }));
+    expect(view(panel)).toMatchObject({ skeleton: false, listHidden: true, footer: "" });
+  });
+
+  it("replaces the list when the token has to be fixed first", async () => {
+    const { panel, rows } = await openPanel(data([task("t1"), task("t2")]));
+    rows()[0]!.click();
+    fail({ kind: "auth", service: "todoist", message: "Todoist rejected the API token. Fix it in the extension options." });
+    await panel.refresh();
+    expect(rows()).toEqual([]);
+    expect(panel.selectedTasks()).toEqual([]);
+    expect(status(panel)).toMatchObject({ button: "Fix token", notice: false });
+    expect(view(panel).footer).toBe("");
+  });
+});
+
+describe("Panel scroll position", () => {
+  const pageEl = (panel: InstanceType<typeof Panel>) => panel.listElement.querySelector<HTMLElement>(".page")!;
+
+  it("survives a refresh that rebuilds the rows", async () => {
+    const { panel, rows } = await openPanel(data([task("t1"), task("t2")]));
+    pageEl(panel).scrollTop = 120;
+    const before = rows()[0];
+    ok(data([task("t1"), task("t2"), task("t3")]));
+    await panel.refresh();
+    expect(rows()[0]).not.toBe(before);
+    expect(pageEl(panel).scrollTop).toBe(120);
+
+    panel.removeTasks(["t3"]);
+    expect(pageEl(panel).scrollTop).toBe(120);
+  });
+
+  it("is not pulled back to the keyboard cursor by a re-render", async () => {
+    const { panel, rows } = await openPanel(data([task("t1"), task("t2")]));
+    rows()[0]!.click(); // puts the cursor on t1
+    const reveal = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    ok(data([task("t1"), task("t2"), task("t3")]));
+    await panel.refresh();
+    expect(reveal).not.toHaveBeenCalled();
+    rows()[2]!.click();
+    expect(reveal).toHaveBeenCalledTimes(1);
+    reveal.mockRestore();
+  });
+
+  it("starts at the top again for a search", async () => {
+    const { panel } = await openPanel(data([task("t1"), task("t2")]));
+    pageEl(panel).scrollTop = 120;
+    const search = panel.el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = "task";
+    search.dispatchEvent(new Event("input"));
+    expect(pageEl(panel).scrollTop).toBe(0);
+  });
+});
+
 describe("Panel refresh", () => {
   it("lists the loaded tasks", async () => {
     const { ids } = await openPanel(data([task("t1"), task("t2")]));

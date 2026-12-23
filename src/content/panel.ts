@@ -19,7 +19,7 @@ import {
   type FilterChoice,
   type FilterPreset,
 } from "../core/filters";
-import { panelBody, type PanelBody } from "../core/panelState";
+import { noticeText, panelBody, type PanelBody } from "../core/panelState";
 import { buildPages, pageOrder, type Page, type Row } from "../core/sections";
 import { EMPTY_SELECTION, reduceSelection, selectedInOrder, type SelectionAction, type SelectionState } from "../core/selection";
 import { descriptionPreview, dueInfo, formatDuration, plainTitle, priorityLabel, projectColor, projectOrder, taskDurationMinutes } from "../core/tasks";
@@ -80,6 +80,8 @@ export class Panel {
   private scrollFrame = 0;
   /** What the last successful load returned, so an identical answer doesn't rebuild the list. */
   private loadedSignature = "";
+  /** View and search the pages on screen were built for (their scroll offsets only carry over within it). */
+  private renderedFor = "";
   private renderHeld = false;
   private renderPending = false;
 
@@ -258,28 +260,30 @@ export class Panel {
     const result = await send("tasks/list", { filter: resolveFilter(this.choice, this.settings.customQuery) });
     if (seq !== this.loadSeq) return; // a newer request superseded this one
     this.loading = false;
+    const listShown = this.body().kind === "list";
+    let sameTasks = true; // a failed refresh changes none
     if (result.ok) {
       // Due labels ("Today", "Tomorrow") depend on the date, so a new day is a change too.
       const signature = `${new Date().toDateString()}\n${JSON.stringify(result.data)}`;
-      const unchanged = !this.error && signature === this.loadedSignature;
+      sameTasks = signature === this.loadedSignature;
       this.loadedSignature = signature;
       this.loadedAt = Date.now();
       this.hasLoaded = true;
-      if (unchanged) {
-        // Most refreshes return what is already on screen. Leave the rows alone:
-        // rebuilding them would reset the scroll position for nothing.
-        this.renderStatus();
-        return;
-      }
       this.error = null;
-      this.tasks = result.data.tasks;
-      this.projects = result.data.projects;
-      this.sections = result.data.sections ?? [];
-      this.updateSwitcher();
+      if (!sameTasks) {
+        this.tasks = result.data.tasks;
+        this.projects = result.data.projects;
+        this.sections = result.data.sections ?? [];
+        this.updateSwitcher();
+      }
     } else {
       this.error = result.error;
     }
-    this.render();
+    // Most refreshes return what is already on screen, and a failed one changes
+    // nothing. While the list stays up with the same tasks, only the status line
+    // is redrawn: the rows, the selection and the scroll position are left alone.
+    if (listShown && sameTasks && this.body().kind === "list") this.renderStatus();
+    else this.render();
   }
 
   /** Drop tasks locally (e.g. after they were completed) before the next refresh. */
@@ -550,7 +554,7 @@ export class Panel {
     this.prevBtn.disabled = index === 0;
     this.nextBtn.disabled = index === this.pages.length - 1;
     if (this.sel.active && !this.pageIds().includes(this.sel.active)) this.sel = { ...this.sel, active: null };
-    this.applySelection();
+    this.applySelection(!silent);
     if (!silent && this.pages.length > 1) this.announce(`${page.title} · ${page.count} task${page.count === 1 ? "" : "s"}`);
   }
 
@@ -607,10 +611,20 @@ export class Panel {
     this.pager.hidden = this.pages.length < 2;
     requestAnimationFrame(() => this.updateTabFades());
 
-    // Pages
+    // Pages. Rebuilding them would put every one back at the top, so carry the
+    // scroll offsets over, unless the view or the search changed (then the top is right).
+    const renderedFor = `${this.viewKey()}\n${query}`;
+    const offsets = new Map<string, number>();
+    if (renderedFor === this.renderedFor) {
+      for (const el of this.track.children) {
+        const key = (el as HTMLElement).dataset.key;
+        if (key && el.scrollTop > 0) offsets.set(key, el.scrollTop);
+      }
+    }
+    this.renderedFor = renderedFor;
     const fragment = document.createDocumentFragment();
     for (const page of this.pages) {
-      const el = h("div", { class: "page", role: "group", "aria-label": page.title });
+      const el = h("div", { class: "page", role: "group", "aria-label": page.title, "data-key": page.key });
       if (page.count === 0) {
         el.append(h("div", { class: "empty" }, h("p", {}, query ? `Nothing matches “${query}”.` : this.pages.length > 1 ? `No tasks in ${page.title}.` : "All clear. No tasks here.")));
       }
@@ -623,6 +637,10 @@ export class Panel {
     }
     this.track.replaceChildren(fragment);
     this.track.hidden = this.pages.length === 0;
+    for (const el of this.track.children) {
+      const top = offsets.get((el as HTMLElement).dataset.key ?? "");
+      if (top) el.scrollTop = top;
+    }
 
     // Restore the remembered section for this view.
     const remembered = this.pageMemory.get(this.viewKey());
@@ -633,7 +651,7 @@ export class Panel {
     });
     this.setPage(index, true);
     // setPage does nothing without pages; the footer and cursor must still let go of the old list.
-    if (this.pages.length === 0) this.applySelection();
+    if (this.pages.length === 0) this.applySelection(false);
     this.renderStatus();
   }
 
@@ -665,8 +683,12 @@ export class Panel {
     return row;
   }
 
-  /** Reflect selection on existing rows without rebuilding the list. */
-  private applySelection(): void {
+  /**
+   * Reflect selection on existing rows without rebuilding the list. `reveal`
+   * scrolls the keyboard cursor into view; a re-render passes false so it never
+   * pulls the list away from where the user scrolled to.
+   */
+  private applySelection(reveal = true): void {
     for (const row of this.track.querySelectorAll<HTMLElement>(".row")) {
       const id = row.dataset.id ?? "";
       row.setAttribute("aria-selected", String(this.sel.selected.has(id)));
@@ -674,7 +696,7 @@ export class Panel {
     }
     if (this.sel.active) {
       this.track.setAttribute("aria-activedescendant", `ttc-task-${this.sel.active}`);
-      this.track.querySelector<HTMLElement>(`[data-id="${CSS.escape(this.sel.active)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (reveal) this.track.querySelector<HTMLElement>(`[data-id="${CSS.escape(this.sel.active)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     } else {
       this.track.removeAttribute("aria-activedescendant");
     }
@@ -685,20 +707,35 @@ export class Panel {
     this.refreshBtn.disabled = this.loading;
     this.refreshBtn.firstElementChild?.classList.toggle("spin", this.loading);
     const status = this.status;
+    const body = this.body();
+    // The button being rebuilt may be the one just pressed ("Try again"): keep the focus in the panel.
+    const hadFocus = status.contains(this.activeElement());
     status.replaceChildren();
     status.hidden = true;
-    if (this.body().kind === "skeleton") {
+    status.classList.toggle("skeleton", body.kind === "skeleton");
+    status.classList.toggle("notice", body.kind === "list" && body.notice !== null);
+    status.removeAttribute("aria-label");
+    if (body.kind === "skeleton") {
       status.hidden = false;
-      status.classList.add("skeleton");
       status.setAttribute("aria-label", "Loading tasks");
       for (let i = 0; i < 5; i++) status.append(h("div", { class: "skel-row" }, h("span", { class: "skel-ring" }), h("span", { class: "skel-line", style: `width:${[72, 56, 84, 48, 64][i]}%` })));
-      return;
+    } else if (body.kind === "list") {
+      if (body.notice) {
+        // The last refresh failed: one compact line above the tasks that are still shown.
+        status.hidden = false;
+        const retry = h("button", { class: "btn text", type: "button" }, "Try again");
+        retry.addEventListener("click", () => void this.refresh());
+        status.append(h("p", {}, noticeText(body.notice)), retry);
+      }
+    } else {
+      status.hidden = false;
+      this.renderError(status, body.error);
     }
-    status.classList.remove("skeleton");
-    status.removeAttribute("aria-label");
-    if (!this.error) return;
-    status.hidden = false;
-    const err = this.error;
+    if (hadFocus) (status.querySelector<HTMLElement>("button") ?? this.track).focus({ preventScroll: true });
+  }
+
+  /** The full-height error state: the message and the one button that fixes it. */
+  private renderError(status: HTMLElement, err: ErrorInfo): void {
     const actions = h("div", { class: "actions" });
     if (err.kind === "stale") {
       const reload = h("button", { class: "btn primary", type: "button" }, "Reload tab");
@@ -725,7 +762,7 @@ export class Panel {
   private renderFooter(): void {
     const selected = this.sel.selected.size;
     this.clearBtn.hidden = selected === 0;
-    if (this.error || this.pages.length === 0) {
+    if (this.pages.length === 0) {
       this.countEl.textContent = "";
     } else if (selected > 0) {
       this.countEl.replaceChildren(h("strong", {}, `${selected} selected`), " · drag onto the calendar");

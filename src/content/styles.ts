@@ -167,6 +167,13 @@ export const PANEL_CSS = `
 .status p { margin: 0 0 16px; }
 .status .actions { display: flex; gap: 8px; justify-content: center; }
 .status.skeleton { padding: 8px 12px; text-align: left; }
+/* A refresh failed but the list is still shown: one compact line above it. */
+.status.notice {
+  display: flex; align-items: center; gap: 4px; margin: 4px 12px 2px; padding: 6px 4px 6px 12px; border-radius: 12px;
+  background: var(--warn-bg); color: var(--warn-text); text-align: left; font-size: 13px; line-height: 18px;
+}
+.status.notice p { flex: 1; margin: 0; }
+.status.notice .btn { flex: none; height: 32px; color: inherit; }
 .skel-row { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--divider); }
 .skel-ring { width: 18px; height: 18px; border-radius: 50%; background: var(--surface-hi); flex: none; }
 .skel-line { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--surface) 0%, var(--surface-hi) 50%, var(--surface) 100%); background-size: 200% 100%; animation: ttc-shimmer 1.4s ease-in-out infinite; }
