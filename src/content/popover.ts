@@ -257,9 +257,15 @@ export class ConfirmPopover {
     done?.();
   }
 
-  /** Esc cancels; Tab stays inside the dialog. */
+  /** Esc cancels; Tab stays inside the dialog; a held-down Enter does nothing. */
   handleKey(event: KeyboardEvent): boolean {
     if (!this.card) return false;
+    // A key held down keeps repeating. The Enter that opened this dialog (on
+    // "Schedule…", or ⌘/Ctrl+Enter in the list) would otherwise arrive here again
+    // and create the event before anyone has seen it. Only a fresh press may
+    // submit: swallowing the repeat also stops the field's or button's own
+    // submission, with or without a modifier.
+    if (event.key === "Enter" && event.repeat) return true;
     if (event.key === "Escape") {
       if (!this.busy) this.close();
       return true;
