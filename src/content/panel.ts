@@ -120,7 +120,8 @@ export class Panel {
     this.nextBtn = h("button", { class: "icon-btn pager-btn", type: "button", "aria-label": "Next section" }, icon("chevronRight"));
     this.tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Sections" });
     this.pager = h("div", { class: "pager", hidden: true }, this.prevBtn, this.tabs, this.nextBtn);
-    this.status = h("div", { class: "status", role: "status", "aria-live": "polite", hidden: true });
+    // Focusable from code only: it holds the keyboard focus while it stands in for the list (see focusBody).
+    this.status = h("div", { class: "status", role: "status", "aria-live": "polite", tabindex: "-1", hidden: true });
     this.track = h("div", { class: "track", role: "listbox", "aria-label": "Todoist tasks", "aria-multiselectable": "true", tabindex: "0" });
     this.countEl = h("span", { class: "count" });
     this.clearBtn = h("button", { class: "btn text", type: "button", hidden: true }, "Clear");
@@ -242,7 +243,7 @@ export class Panel {
     // Render something useful before any await, so the panel is never blank.
     this.updateSwitcher();
     this.render();
-    this.track.focus({ preventScroll: true });
+    this.focusBody();
     if (!isContextAlive()) {
       this.markStale();
       return;
@@ -412,6 +413,12 @@ export class Panel {
       }
       return false;
     }
+    if (this.status.contains(this.activeElement())) {
+      // Loading, or an error where the list would be: Esc closes the panel as it does from the list.
+      if (event.key !== "Escape") return false;
+      this.close();
+      return true;
+    }
     if (!this.track.matches(":focus")) return false;
     this.flushSearch();
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !mod && !event.altKey) {
@@ -537,7 +544,7 @@ export class Panel {
   private pickView(value: string): void {
     const choice = valueToChoice(value);
     this.closeMenu(false);
-    this.track.focus({ preventScroll: true });
+    this.focusBody(); // the menu item that had the focus is gone
     if (!choice || (this.choice && choiceToValue(this.choice) === value)) return;
     this.choice = choice;
     this.restoredProject = false;
@@ -550,6 +557,19 @@ export class Panel {
     this.updateSwitcher();
     this.render();
     void this.refresh();
+  }
+
+  /**
+   * Put the keyboard focus in the panel's main area: the list, or while there is
+   * no list (still loading, or an error in its place) what stands there instead.
+   * A hidden list cannot take the focus; asking it to would drop the focus on
+   * the page, and every key would then be Calendar's. Focus parked on the stand-in
+   * moves on to the list when that appears (render and renderStatus), unless the
+   * user has put it somewhere else in the meantime.
+   */
+  private focusBody(): void {
+    const standIn = this.status.querySelector<HTMLElement>("button") ?? this.status;
+    (this.track.hidden ? standIn : this.track).focus({ preventScroll: true });
   }
 
   private handleMenuKey(event: KeyboardEvent): boolean {
@@ -665,6 +685,7 @@ export class Panel {
       return;
     }
     this.renderPending = false;
+    const listHadFocus = this.activeElement() === this.track;
     const now = new Date();
     const query = this.search.trim();
     const showList = this.body().kind === "list";
@@ -738,6 +759,7 @@ export class Panel {
     // setPage does nothing without pages; the footer and cursor must still let go of the old list.
     if (this.pages.length === 0) this.applySelection(false);
     this.renderStatus();
+    if (listHadFocus && this.track.hidden) this.focusBody(); // the list went away under the focus
   }
 
   private renderRow({ task, depth }: Row, now: Date): HTMLElement {
@@ -799,7 +821,8 @@ export class Panel {
     this.refreshBtn.firstElementChild?.classList.toggle("spin", this.loading);
     const status = this.status;
     const body = this.body();
-    // The button being rebuilt may be the one just pressed ("Try again"): keep the focus in the panel.
+    // The focus may be on a button about to be rebuilt ("Try again"), or parked here
+    // while the list loads: keep it in the panel, and hand it to the list once there is one.
     const hadFocus = status.contains(this.activeElement());
     status.replaceChildren();
     status.hidden = true;
@@ -822,7 +845,7 @@ export class Panel {
       status.hidden = false;
       this.renderError(status, body.error);
     }
-    if (hadFocus) (status.querySelector<HTMLElement>("button") ?? this.track).focus({ preventScroll: true });
+    if (hadFocus) (status.querySelector<HTMLElement>("button") ?? (this.track.hidden ? status : this.track)).focus({ preventScroll: true });
   }
 
   /** The full-height error state: the message and the one button that fixes it. */

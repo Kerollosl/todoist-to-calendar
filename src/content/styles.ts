@@ -160,6 +160,7 @@ export const PANEL_CSS = `
 
 /* ---- status / skeleton ---- */
 .status { padding: 32px 24px; color: var(--muted); text-align: center; font-size: 14px; line-height: 20px; }
+.status:focus { outline: none; } /* holds the focus only while it stands in for the list */
 .status p { margin: 0 0 16px; }
 .status .actions { display: flex; gap: 8px; justify-content: center; }
 .status.skeleton { padding: 8px 12px; text-align: left; }

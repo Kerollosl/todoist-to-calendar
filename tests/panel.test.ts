@@ -554,3 +554,78 @@ describe("Panel starting view", () => {
     expect(syncSet).not.toHaveBeenCalled();
   });
 });
+
+describe("Panel focus while there is no list", () => {
+  // The list is hidden while a view loads, and a hidden element cannot hold the focus.
+  const status = (panel: InstanceType<typeof Panel>) => panel.el.querySelector<HTMLElement>(".status")!;
+  const start = async () => {
+    const load = deferred();
+    const on = hooks();
+    const panel = new Panel(on);
+    document.body.replaceChildren(panel.el);
+    await panel.show();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    return { panel, on, load };
+  };
+  const pick = (panel: InstanceType<typeof Panel>, value: string) => {
+    panel.el.querySelector<HTMLElement>(".switcher")!.click();
+    panel.el.querySelector<HTMLElement>(`.menu [data-value="${value}"]`)!.click();
+  };
+
+  it("parks the focus on the loading placeholder, then hands it to the list", async () => {
+    const { panel, load } = await start();
+    expect(panel.listElement.hidden).toBe(true);
+    expect(document.activeElement).toBe(status(panel));
+    expect(panel.el.contains(document.activeElement)).toBe(true); // so the key firewall keeps keys from Calendar
+    load.answer(data([task("t1")]));
+    await vi.waitFor(() => expect(panel.listElement.hidden).toBe(false));
+    expect(document.activeElement).toBe(panel.listElement);
+  });
+
+  it("leaves the focus where the user put it while the view was loading", async () => {
+    const { panel, load } = await start();
+    const search = panel.el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.focus();
+    load.answer(data([task("t1")]));
+    await vi.waitFor(() => expect(panel.listElement.hidden).toBe(false));
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("gives the focus to the button of an error shown in the list's place", async () => {
+    const { panel, load } = await start();
+    load.fail({ kind: "no-token", service: "todoist", message: "Add your Todoist API token in the extension options." });
+    await vi.waitFor(() => expect(status(panel).querySelector("button")).not.toBeNull());
+    expect(document.activeElement).toBe(status(panel).querySelector("button"));
+    expect(document.activeElement!.textContent).toBe("Add token");
+  });
+
+  it("does the same when the view is switched", async () => {
+    const { panel, rows } = await openPanel(data([task("t1")]));
+    panel.listElement.focus();
+    const load = deferred();
+    pick(panel, "preset:all");
+    expect(panel.listElement.hidden).toBe(true);
+    expect(document.activeElement).toBe(status(panel));
+    load.answer(data([task("t7")]));
+    await vi.waitFor(() => expect(rows().map((row) => row.dataset.id)).toEqual(["t7"]));
+    expect(document.activeElement).toBe(panel.listElement);
+  });
+
+  it("moves the focus off a list that an error replaces", async () => {
+    const { panel } = await openPanel(data([task("t1")]));
+    panel.listElement.focus();
+    panel.markStale(); // the extension was reloaded: the list makes way for "Reload tab"
+    expect(panel.listElement.hidden).toBe(true);
+    expect(document.activeElement!.textContent).toBe("Reload tab");
+  });
+
+  it("closes on Esc from the placeholder, as it does from the list", async () => {
+    const { panel, on } = await start();
+    expect(panel.handleKey(new KeyboardEvent("keydown", { key: "ArrowDown" }), true)).toBe(false);
+    expect(panel.open).toBe(true);
+    on.onOpenChange.mockClear();
+    expect(panel.handleKey(new KeyboardEvent("keydown", { key: "Escape" }), true)).toBe(true);
+    expect(panel.open).toBe(false);
+    expect(on.onOpenChange).toHaveBeenCalledExactlyOnceWith(false, true);
+  });
+});
