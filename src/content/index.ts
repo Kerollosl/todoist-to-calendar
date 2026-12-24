@@ -85,6 +85,10 @@ function boot(): void {
   // What the drag in flight carries: fixed when it begins, so the event gets
   // exactly the tasks the chip counted even if a refresh lands before the drop.
   let dragged: TodoistTask[] = [];
+  // The popover's heads-ups need the worker's view of Google Calendar. Asking when
+  // the drag begins lets the answer arrive during the drag instead of after the drop.
+  const askContext = () => send("calendar/context", {});
+  let context: ReturnType<typeof askContext> | null = null;
   attachDrag(panel.listElement, {
     begin(id) {
       if (!isContextAlive()) {
@@ -95,6 +99,7 @@ function boot(): void {
       dragged = panel.selectedTasks();
       if (dragged.length === 0) return 0;
       panel.holdRenders(true);
+      context = askContext();
       session.start(dragged.length, totalDurationMinutes(dragged, panel.currentSettings.defaultDuration));
       return dragged.length;
     },
@@ -105,6 +110,8 @@ function boot(): void {
       session.move(x, y);
       const target = session.finish();
       const tasks = dragged;
+      const asked = context ?? askContext();
+      context = null;
       panel.holdRenders(false);
       if (!target) {
         overlay.announce("Not on a calendar slot. Nothing was created.");
@@ -115,7 +122,7 @@ function boot(): void {
       const refs: TaskRef[] = tasks.map((t) => ({ id: t.id, content: t.content, description: t.description, isRecurring: Boolean(t.due?.is_recurring) }));
       const times = initialTimes(target, duration);
       overlay.announce(`Dropped on ${targetLabel(target, duration)}. Confirm the event details.`);
-      const context = await send("calendar/context", {});
+      const answer = await asked;
       popover.open(
         {
           x,
@@ -125,7 +132,7 @@ function boot(): void {
           tasks: refs,
           defaultDuration: settings.defaultDuration,
           includeLinks: settings.includeLinks,
-          notes: context.ok ? contextNotes(context.data, times) : [],
+          notes: answer.ok ? contextNotes(answer.data, times) : [],
           submit: submitDraft,
         },
         () => panel.listElement.focus({ preventScroll: true }),
@@ -133,6 +140,7 @@ function boot(): void {
     },
     cancel() {
       session.cancel();
+      context = null;
       panel.holdRenders(false);
       overlay.announce("Drag cancelled.");
     },
