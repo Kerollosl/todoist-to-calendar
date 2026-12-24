@@ -18,6 +18,7 @@ export class DragSession {
   private y = 0;
   private frame = 0;
   private active = false;
+  private moved = false;
   private duration = 30;
 
   constructor(
@@ -28,14 +29,22 @@ export class DragSession {
   start(count: number, durationMinutes: number): void {
     this.duration = durationMinutes;
     this.active = true;
+    // The first frame must not auto-scroll by what the previous drag last saw.
+    this.layout = EMPTY_LAYOUT;
+    this.scroller = null;
     this.overlay.start(count);
     this.frame = requestAnimationFrame(this.tick);
   }
 
+  /**
+   * Only notes where the cursor is. The frame loop reads Calendar's layout and
+   * redraws once per frame however many moves arrived in it, and never twice
+   * when the same frame also auto-scrolls.
+   */
   move(x: number, y: number): void {
     this.x = x;
     this.y = y;
-    this.update();
+    this.moved = true;
   }
 
   /** Ends the gesture and returns the final target (null = no valid slot). */
@@ -53,6 +62,7 @@ export class DragSession {
 
   private stop(): void {
     this.active = false;
+    this.moved = false;
     cancelAnimationFrame(this.frame);
     this.overlay.end();
   }
@@ -85,12 +95,15 @@ export class DragSession {
 
   private readonly tick = () => {
     if (!this.active) return;
+    let stale = this.moved;
+    this.moved = false;
     const delta = autoScrollDelta(this.layout, this.x, this.y);
     if (delta !== 0 && this.scroller) {
       const before = this.scroller.scrollTop;
       this.scroller.scrollTop = before + delta;
-      if (this.scroller.scrollTop !== before) this.update();
+      if (this.scroller.scrollTop !== before) stale = true;
     }
+    if (stale) this.update();
     this.frame = requestAnimationFrame(this.tick);
   };
 }
