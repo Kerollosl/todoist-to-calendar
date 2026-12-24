@@ -50,8 +50,19 @@ export const ICONS = {
   warning: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
 } as const;
 
+// Parsing an icon costs far more than copying one, and a long task list asks for
+// thousands of them, so each is parsed once and every caller gets its own copy.
+const parsedIcons = new Map<string, SVGElement>();
+
 export function icon(name: keyof typeof ICONS): SVGElement {
   // The Today icon shows the day of the month. Fill it in when the icon is made,
   // not when this script loads: a Calendar tab stays open across midnights.
-  return svg(name === "today" ? ICONS.today.replace("{day}", String(new Date().getDate())) : ICONS[name]);
+  const day = name === "today" ? new Date().getDate() : 0;
+  const key = day ? `today ${day}` : name;
+  let parsed = parsedIcons.get(key);
+  if (!parsed) {
+    parsed = svg(day ? ICONS.today.replace("{day}", String(day)) : ICONS[name]);
+    parsedIcons.set(key, parsed);
+  }
+  return parsed.cloneNode(true) as SVGElement;
 }

@@ -21,6 +21,23 @@ describe("icon", () => {
     expect(icon("today").querySelector("text")?.textContent).toBe("30");
     vi.setSystemTime(new Date(2026, 11, 1, 0, 1)); // the tab stayed open past midnight
     expect(icon("today").querySelector("text")?.textContent).toBe("1");
+    vi.setSystemTime(new Date(2026, 11, 30, 9, 0)); // the same day number a month on
+    expect(icon("today").querySelector("text")?.textContent).toBe("30");
+  });
+
+  it("hands every caller its own copy", () => {
+    const first = icon("refresh");
+    const second = icon("refresh");
+    expect(second).not.toBe(first);
+    expect(second.outerHTML).toBe(first.outerHTML);
+    // The panel spins its refresh icon and rows keep theirs: neither may leak into the next one made.
+    first.classList.add("spin");
+    first.querySelector("path")?.remove();
+    const third = icon("refresh");
+    expect(third.classList.contains("spin")).toBe(false);
+    expect(third.querySelector("path")).not.toBeNull();
+    const row = h("div", {}, first, second, third);
+    expect(row.querySelectorAll("svg")).toHaveLength(3);
   });
 });
 
