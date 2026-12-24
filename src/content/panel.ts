@@ -99,8 +99,8 @@ export class Panel {
     private readonly hooks: {
       /** `hadFocus`: the keyboard focus was in the panel when it closed, so it needs a new home. */
       onOpenChange: (open: boolean, hadFocus: boolean) => void;
-      /** Schedule the selected tasks without a drag; `anchor` is where the request came from. */
-      onSchedule: (anchor: DOMRect) => void;
+      /** Schedule these tasks without a drag; `anchor` is where on screen the request came from. */
+      onSchedule: (tasks: TodoistTask[], anchor: DOMRect) => void;
     },
   ) {
     this.switcherIcon = h("span", { class: "switcher-icon", "aria-hidden": "true" }, icon("inbox"));
@@ -368,11 +368,20 @@ export class Panel {
     this.applySelection();
   }
 
-  /** The non-drag way to an event: hand the selection (or just the task under the cursor) to the owner. */
+  /**
+   * The non-drag way to an event: hand the owner the selection, or with nothing
+   * selected just the task under the keyboard cursor. The cursor's task is passed
+   * along, not selected: a selection made here would outlive the event and be
+   * scheduled again with whatever the cursor moves to next.
+   */
   private schedule(): void {
-    if (this.sel.selected.size === 0 && this.sel.active) this.dispatch({ type: "toggleActive" });
-    if (this.sel.selected.size === 0) return;
-    this.hooks.onSchedule(this.scheduleBtn.getBoundingClientRect());
+    if (this.sel.selected.size > 0) {
+      this.hooks.onSchedule(this.selectedTasks(), this.scheduleBtn.getBoundingClientRect());
+      return;
+    }
+    const active = this.tasks.find((task) => task.id === this.sel.active);
+    const row = active && this.track.querySelector<HTMLElement>(`[data-id="${CSS.escape(active.id)}"]`);
+    if (active && row) this.hooks.onSchedule([active], row.getBoundingClientRect());
   }
 
   /** Keyboard handling, called from the key firewall. Returns true when handled. */

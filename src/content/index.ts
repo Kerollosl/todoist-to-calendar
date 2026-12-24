@@ -51,7 +51,7 @@ function boot(): void {
       // Closed from the keyboard or its own Close button: go back to the button that opens it.
       if (!open && hadFocus) launcher?.focus();
     },
-    onSchedule: (anchor) => void schedule(anchor),
+    onSchedule: (tasks, anchor) => void schedule(tasks, anchor),
   });
   const overlay = new DragOverlay();
   const popover = new ConfirmPopover();
@@ -158,20 +158,19 @@ function boot(): void {
    * The way to an event without a drag (keyboard, or no slot in reach): the same
    * popover, starting at the next quarter hour on the calendar's own clock.
    */
-  async function schedule(anchor: DOMRect): Promise<void> {
+  async function schedule(tasks: TodoistTask[], anchor: DOMRect): Promise<void> {
     if (scheduling || popover.isOpen) return;
     if (!isContextAlive()) {
       panel.markStale();
       return;
     }
-    const tasks = panel.selectedTasks();
     if (tasks.length === 0) return;
     scheduling = true;
     const answer = await askContext();
     scheduling = false;
     const target: DropTarget = { kind: "timed", ...nextQuarterHour(Date.now(), answer.ok ? answer.data.timeZone : null) };
     overlay.announce(`${targetLabel(target, totalDurationMinutes(tasks, panel.currentSettings.defaultDuration))}. Confirm the event details.`);
-    // Beside the panel rather than over it, level with the button that was pressed.
+    // Beside the panel rather than over it, level with the button or the row it was asked from.
     openConfirm(tasks, target, panel.rect()?.left ?? anchor.left, anchor.top, answer);
   }
 

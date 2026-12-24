@@ -45,7 +45,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn() }
 
 const { Panel } = await import("../src/content/panel");
 
-const hooks = () => ({ onOpenChange: vi.fn<(open: boolean, hadFocus: boolean) => void>(), onSchedule: vi.fn<(anchor: DOMRect) => void>() });
+const hooks = () => ({ onOpenChange: vi.fn<(open: boolean, hadFocus: boolean) => void>(), onSchedule: vi.fn<(tasks: TodoistTask[], anchor: DOMRect) => void>() });
 
 async function openPanel(initial: ListData) {
   ok(initial);
@@ -322,6 +322,7 @@ describe("Panel search", () => {
 
 describe("Panel scheduling without a drag", () => {
   const scheduleBtn = (panel: InstanceType<typeof Panel>) => [...panel.el.querySelectorAll<HTMLButtonElement>(".foot button")].find((b) => b.textContent === "Schedule…")!;
+  const scheduled = (on: ReturnType<typeof hooks>) => on.onSchedule.mock.calls.map(([tasks]) => tasks.map((t) => t.id));
   const key = (panel: InstanceType<typeof Panel>, name: string, init: KeyboardEventInit = {}) => panel.handleKey(new KeyboardEvent("keydown", { key: name, ...init }), true);
 
   it("offers Schedule… only while something is selected", async () => {
@@ -330,7 +331,7 @@ describe("Panel scheduling without a drag", () => {
     rows()[1]!.click();
     expect(scheduleBtn(panel).hidden).toBe(false);
     scheduleBtn(panel).click();
-    expect(on.onSchedule).toHaveBeenCalledTimes(1);
+    expect(scheduled(on)).toEqual([["t2"]]);
     expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
     panel.dispatch({ type: "clear" });
     expect(scheduleBtn(panel).hidden).toBe(true);
@@ -343,19 +344,47 @@ describe("Panel scheduling without a drag", () => {
     panel.listElement.focus();
     expect(key(panel, "Enter", { ctrlKey: true })).toBe(true);
     expect(key(panel, "Enter", { metaKey: true })).toBe(true);
-    expect(on.onSchedule).toHaveBeenCalledTimes(2);
+    expect(scheduled(on)).toEqual([["t1", "t3"], ["t1", "t3"]]);
     expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t1", "t3"]); // Enter did not toggle anything
   });
 
-  it("schedules the task under the keyboard cursor when nothing is selected", async () => {
-    const { panel, on } = await openPanel(data([task("t1"), task("t2")]));
+  it("schedules the task under the keyboard cursor when nothing is selected, without selecting it", async () => {
+    const { panel, on } = await openPanel(data([task("t1"), task("t2"), task("t3")]));
     panel.listElement.focus();
     key(panel, "ArrowDown");
     key(panel, "ArrowDown");
-    expect(panel.selectedTasks()).toEqual([]);
     expect(key(panel, "Enter", { ctrlKey: true })).toBe(true);
-    expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
-    expect(on.onSchedule).toHaveBeenCalledTimes(1);
+    expect(scheduled(on)).toEqual([["t2"]]);
+    expect(panel.selectedTasks()).toEqual([]);
+    expect(scheduleBtn(panel).hidden).toBe(true);
+    // The next task the cursor moves to is scheduled by itself, not together with the one before.
+    key(panel, "ArrowDown");
+    key(panel, "Enter", { metaKey: true });
+    expect(scheduled(on)).toEqual([["t2"], ["t3"]]);
+    expect(panel.selectedTasks()).toEqual([]);
+  });
+
+  it("puts an explicit selection before the cursor", async () => {
+    const { panel, on, rows } = await openPanel(data([task("t1"), task("t2"), task("t3")]));
+    rows()[0]!.click();
+    panel.listElement.focus();
+    key(panel, "ArrowDown"); // the cursor is now on t2, the selection is still t1
+    key(panel, "Enter", { ctrlKey: true });
+    expect(scheduled(on)).toEqual([["t1"]]);
+  });
+
+  it("says where the request came from: the button, or the cursor's row", async () => {
+    const { panel, on, rows } = await openPanel(data([task("t1"), task("t2")]));
+    const rect = (top: number) => ({ top, left: 40, width: 100, height: 30 }) as DOMRect;
+    scheduleBtn(panel).getBoundingClientRect = () => rect(700);
+    rows()[1]!.getBoundingClientRect = () => rect(180);
+    panel.listElement.focus();
+    key(panel, "ArrowDown");
+    key(panel, "ArrowDown");
+    key(panel, "Enter", { ctrlKey: true }); // nothing selected: the button is hidden and has no place on screen
+    rows()[0]!.click();
+    key(panel, "Enter", { ctrlKey: true });
+    expect(on.onSchedule.mock.calls.map(([, anchor]) => anchor.top)).toEqual([180, 700]);
   });
 
   it("does nothing with an empty list", async () => {
