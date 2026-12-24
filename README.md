@@ -79,7 +79,7 @@ Creating events through the API needs your own OAuth client ID. Without one, the
 | `https://api.todoist.com/*` | Todoist API v1 (list, close and reopen tasks) |
 | `https://www.googleapis.com/*` | Calendar API (insert, get and delete events; read the calendar's time zone) |
 
-All network calls happen in the background service worker. The content script never sees either token.
+All network calls happen in the background service worker. The content script never sees either token: the worker limits `chrome.storage.local` to extension contexts (`setAccessLevel`, part of the `storage` permission), so a script running in the Calendar page's content-script world cannot read the Todoist token.
 
 ## Development
 

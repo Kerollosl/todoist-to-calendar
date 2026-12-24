@@ -5,9 +5,13 @@ import { isApiRequest, type Api, type ApiType, type Result } from "../shared/mes
 import type { TodoistProject } from "../shared/types";
 import { ApiError, toErrorInfo } from "./errors";
 import * as flow from "./flow";
+import { PROJECTS_CACHE_KEY, forgetProjectsWhenTokenChanges, keepLocalStorageFromContentScripts } from "./storageGuard";
 import * as todoist from "./todoist";
 
-const PROJECTS_CACHE_KEY = "projectsCache";
+// Both run every time the worker starts: listeners must be registered before the first event.
+keepLocalStorageFromContentScripts();
+forgetProjectsWhenTokenChanges();
+
 const PROJECTS_TTL_MS = 60_000;
 
 async function cachedProjects(): Promise<TodoistProject[]> {
