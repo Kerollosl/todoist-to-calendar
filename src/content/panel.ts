@@ -29,6 +29,11 @@ import type { ErrorInfo, TodoistProject, TodoistSection, TodoistTask } from "../
 import { h, icon, type ICONS } from "./dom";
 
 const STALE_AFTER_MS = 60 * 1000;
+// Up to this many loaded tasks the search filters on every keystroke; beyond it,
+// once the typing has paused this long. Each keystroke's rebuild held the page for
+// about 25 ms at 150 tasks and 320 ms at 2,000 (headless Chromium, 2026-12-23).
+const SEARCH_INSTANT_MAX = 150;
+const SEARCH_PAUSE_MS = 150;
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 interface MenuItem {
@@ -78,6 +83,7 @@ export class Panel {
   private menuOpen = false;
   private pointerInside = false;
   private scrollFrame = 0;
+  private searchTimer = 0;
   /** What the last successful load returned, so an identical answer doesn't rebuild the list. */
   private loadedSignature = "";
   /** View and search the pages on screen were built for (their scroll offsets only carry over within it). */
@@ -132,7 +138,14 @@ export class Panel {
     });
     this.searchInput.addEventListener("input", () => {
       this.search = this.searchInput.value;
-      this.render();
+      // Filtering rebuilds the list. A short list is rebuilt on every keystroke; a long
+      // one would make typing stutter, so it waits until the typing pauses.
+      if (this.tasks.length <= SEARCH_INSTANT_MAX) {
+        this.render();
+        return;
+      }
+      clearTimeout(this.searchTimer);
+      this.searchTimer = window.setTimeout(() => this.render(), SEARCH_PAUSE_MS);
     });
     this.tabs.addEventListener("scroll", () => this.updateTabFades(), { passive: true });
     this.prevBtn.addEventListener("click", () => this.goTo(this.pageIndex - 1));
@@ -326,6 +339,7 @@ export class Panel {
     const mod = event.metaKey || event.ctrlKey;
     if (this.searchInput.matches(":focus")) {
       if (event.key === "ArrowDown") {
+        this.flushSearch();
         this.track.focus();
         this.track.classList.add("keyboard");
         if (!this.sel.active) this.dispatch({ type: "move", to: "first", extend: false });
@@ -347,6 +361,7 @@ export class Panel {
       return false;
     }
     if (!this.track.matches(":focus")) return false;
+    this.flushSearch();
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !mod && !event.altKey) {
       // Keyboard: no animation, and put the cursor on the new page's first task.
       this.track.classList.add("keyboard");
@@ -574,7 +589,15 @@ export class Panel {
     return panelBody({ hasLoaded: this.hasLoaded, error: this.error });
   }
 
+  /** A key meant for the list must act on the list the search box describes, not the one before it. */
+  private flushSearch(): void {
+    if (this.searchTimer) this.render();
+  }
+
   private render(): void {
+    // Any render shows the current search, so a waiting one has nothing left to do.
+    clearTimeout(this.searchTimer);
+    this.searchTimer = 0;
     if (this.renderHeld) {
       this.renderPending = true;
       return;

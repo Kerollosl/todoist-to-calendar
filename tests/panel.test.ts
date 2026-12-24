@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Api, Result } from "../src/shared/messages";
 import type { ErrorInfo, TodoistTask } from "../src/shared/types";
 
@@ -225,5 +225,83 @@ describe("Panel refresh", () => {
     expect(rows()[0]).toBe(before[0]);
     panel.holdRenders(false);
     expect(ids()).toEqual(["t3"]);
+  });
+});
+
+describe("Panel search", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => task(`t${i + 1}`));
+  const searchBox = (panel: InstanceType<typeof Panel>) => panel.el.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const type = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+  };
+  const key = (panel: InstanceType<typeof Panel>, name: string) => panel.handleKey(new KeyboardEvent("keydown", { key: name }), true);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("filters a short list on every keystroke", async () => {
+    const { panel, ids } = await openPanel(data(many(150)));
+    type(searchBox(panel), "t15");
+    expect(ids()).toEqual(["t15", "t150"]);
+    type(searchBox(panel), "t150");
+    expect(ids()).toEqual(["t150"]);
+  });
+
+  it("waits for a pause in the typing before filtering a long list", async () => {
+    const { panel, rows, ids } = await openPanel(data(many(151)));
+    vi.useFakeTimers();
+    const first = rows()[0];
+    for (const typed of ["t", "t1", "t15"]) {
+      type(searchBox(panel), typed);
+      vi.advanceTimersByTime(100); // still typing
+      expect(rows()).toHaveLength(151);
+      expect(rows()[0]).toBe(first); // not rebuilt once per key
+    }
+    vi.advanceTimersByTime(49);
+    expect(rows()).toHaveLength(151);
+    vi.advanceTimersByTime(1);
+    expect(ids()).toEqual(["t15", "t150", "t151"]);
+  });
+
+  it("filters at once when a key moves from the search box into the list", async () => {
+    const { panel, ids } = await openPanel(data(many(151)));
+    vi.useFakeTimers();
+    searchBox(panel).focus();
+    type(searchBox(panel), "t15");
+    expect(key(panel, "ArrowDown")).toBe(true);
+    expect(ids()).toEqual(["t15", "t150", "t151"]);
+    // The cursor lands on the first task of the filtered list, not of the one before it.
+    expect(panel.listElement.querySelector<HTMLElement>(".row.active")?.dataset.id).toBe("t15");
+    const shown = panel.listElement.querySelector(".row");
+    vi.advanceTimersByTime(1000);
+    expect(panel.listElement.querySelector(".row")).toBe(shown); // and the pause does not rebuild it again
+  });
+
+  it("acts on the filtered list when a list key arrives during the pause", async () => {
+    const { panel, ids } = await openPanel(data(many(151)));
+    vi.useFakeTimers();
+    type(searchBox(panel), "t15");
+    panel.listElement.focus();
+    expect(key(panel, "End")).toBe(true);
+    expect(ids()).toEqual(["t15", "t150", "t151"]);
+    expect(panel.listElement.querySelector<HTMLElement>(".row.active")?.dataset.id).toBe("t151");
+  });
+
+  it("clears a long list's search at once on Escape", async () => {
+    const { panel, rows } = await openPanel(data(many(151)));
+    vi.useFakeTimers();
+    searchBox(panel).focus();
+    type(searchBox(panel), "t15");
+    vi.advanceTimersByTime(150);
+    expect(rows()).toHaveLength(3);
+    type(searchBox(panel), "t15x");
+    expect(key(panel, "Escape")).toBe(true);
+    expect(searchBox(panel).value).toBe("");
+    expect(rows()).toHaveLength(151);
+    const first = rows()[0];
+    vi.advanceTimersByTime(1000);
+    expect(rows()[0]).toBe(first);
   });
 });
