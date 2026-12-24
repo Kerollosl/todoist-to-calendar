@@ -160,8 +160,14 @@ export function toRfc3339(wall: string, zone: string): string {
   return `${local}:00${formatOffset(offset)}`;
 }
 
+// A drag asks for a slot label on every frame, and building a formatter costs far
+// more than using one. These are pinned to UTC, so keeping them cannot go stale.
+const utcFormatters = new Map<string, Intl.DateTimeFormat>();
 function utcFormatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  const key = `${locale ?? ""} ${JSON.stringify(options)}`;
+  let formatter = utcFormatters.get(key);
+  if (!formatter) utcFormatters.set(key, (formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" })));
+  return formatter;
 }
 
 /** "Thu, Nov 19" */

@@ -112,3 +112,23 @@ describe("nextQuarterHour", () => {
     expect(nextQuarterHour(now.getTime(), null)).toEqual({ date: "2026-12-24", minutes: 9 * 60 + 30 });
   });
 });
+
+describe("label formatters kept between calls", () => {
+  it("never serve one language or shape with another's", () => {
+    const labels = () => [
+      formatSlotLabel("2026-11-19", 14 * 60, 45, "en-US"),
+      formatSlotLabel("2026-11-19", 14 * 60, 45, "de-DE"),
+      formatDayLabel("2026-11-19", "en-US"),
+      formatDayLabel("2026-11-19", "de-DE"),
+      formatSlotLabel("2026-11-19", 23 * 60 + 30, 60, "en-US"),
+    ].map(norm);
+    const first = labels();
+    expect(first[0]).toBe("Thu, Nov 19 · 2:00 – 2:45 PM");
+    expect(first[1]).toMatch(/^Do\., 19\. Nov\. · 14:00.14:45/);
+    expect(first[2]).toBe("Thu, Nov 19");
+    expect(first[3]).toBe("Do., 19. Nov.");
+    expect(first[4]).toContain("Nov 20");
+    expect(labels()).toEqual(first);
+    expect(labels().reverse()).toEqual([...first].reverse());
+  });
+});

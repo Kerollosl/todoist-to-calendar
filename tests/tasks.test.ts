@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   descriptionPreview,
   dueInfo,
@@ -159,6 +159,24 @@ describe("dueInfo", () => {
   });
   it("returns null without a due date", () => {
     expect(dueInfo(null, now)).toBeNull();
+  });
+  it("gives the same labels however many rows share one `now`, in any order and language", () => {
+    const dated = { date: "2026-11-02", is_recurring: false };
+    const nextYear = { date: "2027-01-05", is_recurring: false };
+    const timed = { date: "2026-11-21", datetime: "2026-11-21T14:30:00", is_recurring: false };
+    const labels = (locale: string) => [dated, nextYear, timed, timed, nextYear, dated].map((due) => dueInfo(due, now, locale)?.label);
+    expect(labels("en-US")).toEqual(["Nov 2", "Jan 5, 2027", "Nov 21 2:30 PM", "Nov 21 2:30 PM", "Jan 5, 2027", "Nov 2"]);
+    expect(labels("de-DE")).toEqual(["2. Nov.", "5. Jan. 2027", "21. Nov. 14:30", "21. Nov. 14:30", "5. Jan. 2027", "2. Nov."]);
+    expect(labels("en-US")[2]).toBe("Nov 21 2:30 PM"); // and back: one language's formatters never serve another
+  });
+  it("builds its formatters once per `now`, not once per row", () => {
+    const built = vi.spyOn(Intl, "DateTimeFormat");
+    const render = new Date(2026, 10, 18, 12, 0);
+    for (let day = 1; day <= 9; day++) dueInfo({ date: `2026-12-0${day}`, datetime: `2026-12-0${day}T09:15:00`, is_recurring: false }, render, "en-US");
+    expect(built).toHaveBeenCalledTimes(2); // one for the time, one for the day
+    dueInfo({ date: "2026-12-01", is_recurring: false }, new Date(2026, 10, 18, 12, 0), "en-US");
+    expect(built).toHaveBeenCalledTimes(3); // the next render starts afresh
+    built.mockRestore();
   });
 });
 

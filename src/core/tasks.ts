@@ -189,6 +189,26 @@ function shiftDays(iso: string, days: number): string {
 }
 
 /** Short, human due label relative to `now` (local time), e.g. "Today 2:30 PM", "Nov 12". */
+// Building a date formatter costs far more than using one, and a list asks for a
+// due label per row against the same `now`. Formatters are kept for as long as
+// that `now` object lives, which is one render: the next render builds its own,
+// so a change of time zone or language in a long-open tab is never held on to.
+const DUE_FORMATS = {
+  time: { hour: "numeric", minute: "2-digit" },
+  day: { month: "short", day: "numeric" },
+  dayAndYear: { month: "short", day: "numeric", year: "numeric" },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+const dueFormatters = new WeakMap<Date, Map<string, Intl.DateTimeFormat>>();
+
+function dueFormatter(now: Date, locale: string | undefined, format: keyof typeof DUE_FORMATS): Intl.DateTimeFormat {
+  let kept = dueFormatters.get(now);
+  if (!kept) dueFormatters.set(now, (kept = new Map()));
+  const key = `${format} ${locale ?? ""}`;
+  let formatter = kept.get(key);
+  if (!formatter) kept.set(key, (formatter = new Intl.DateTimeFormat(locale, DUE_FORMATS[format])));
+  return formatter;
+}
+
 export function dueInfo(due: TodoistDue | null, now: Date, locale?: string): DueInfo | null {
   if (!due?.date) return null;
   const today = isoDate(now);
@@ -197,7 +217,7 @@ export function dueInfo(due: TodoistDue | null, now: Date, locale?: string): Due
   const at = dueMoment(due);
   if (at) {
     dateOnly = isoDate(at);
-    time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at);
+    time = dueFormatter(now, locale, "time").format(at);
   }
   let label: string;
   if (dateOnly === today) label = "Today";
@@ -206,11 +226,7 @@ export function dueInfo(due: TodoistDue | null, now: Date, locale?: string): Due
   else {
     const [y, m, d] = dateOnly.split("-").map(Number) as [number, number, number];
     const sameYear = y === now.getFullYear();
-    label = new Intl.DateTimeFormat(locale, {
-      month: "short",
-      day: "numeric",
-      ...(sameYear ? {} : { year: "numeric" }),
-    }).format(new Date(y, m - 1, d));
+    label = dueFormatter(now, locale, sameYear ? "day" : "dayAndYear").format(new Date(y, m - 1, d));
   }
   const tone: DueInfo["tone"] =
     dateOnly < today ? "overdue"
