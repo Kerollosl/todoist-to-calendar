@@ -85,9 +85,31 @@ function hasRoom(bar: Element, pill: DOMRect): boolean {
 }
 
 let observedBar: Element | undefined;
-const resizeObserver = new ResizeObserver(schedulePlacement);
+const resizeObserver = new ResizeObserver(() => schedulePlacement());
+// Where the bar was when the link was last placed, and the check that follows a scroll.
+let placedAt: DOMRect | undefined;
+let settleTimer = 0;
+const SETTLE_MS = 200;
 
-function placeLink(): void {
+/**
+ * Scrolling the calendar grid or a task list fires a scroll event every frame, and
+ * a full placement measures everything in the header. While the header itself has
+ * not moved, nothing a scroll can change is different, so those frames only
+ * compare its box; one full placement follows when the scrolling stops.
+ */
+function barUnmoved(): boolean {
+  if (!observedBar?.isConnected || !placedAt) return false;
+  const now = observedBar.getBoundingClientRect();
+  return now.left === placedAt.left && now.top === placedAt.top && now.width === placedAt.width && now.height === placedAt.height;
+}
+
+function placeLink(afterScrollOnly = false): void {
+  clearTimeout(settleTimer);
+  if (afterScrollOnly && link.hasAttribute("href") && barUnmoved()) {
+    settleTimer = window.setTimeout(schedulePlacement, SETTLE_MS);
+    return;
+  }
+  placedAt = undefined;
   const bar = link.hasAttribute("href") ? findBar() : undefined;
   if (bar !== observedBar) {
     resizeObserver.disconnect();
@@ -108,6 +130,7 @@ function placeLink(): void {
     bar.append(host);
   }
   const bounds = bar.getBoundingClientRect();
+  placedAt = bounds;
   const left = Math.max(bounds.left, 0);
   const right = Math.min(bounds.right, document.documentElement.clientWidth);
   const width = link.offsetWidth;
@@ -126,11 +149,17 @@ function placeLink(): void {
 }
 
 let placementFrame = 0;
-function schedulePlacement(): void {
-  if (placementFrame || !link.hasAttribute("href")) return;
+let onlyScrolls = true;
+/** `scroll`: the only news is a scroll outside the header. Anything else asks for a full placement. */
+function schedulePlacement(scroll = false): void {
+  if (!link.hasAttribute("href")) return;
+  if (!scroll) onlyScrolls = false;
+  if (placementFrame) return;
   placementFrame = requestAnimationFrame(() => {
     placementFrame = 0;
-    placeLink();
+    const afterScrollOnly = onlyScrolls;
+    onlyScrolls = true;
+    placeLink(afterScrollOnly);
   });
 }
 
@@ -184,9 +213,14 @@ async function render(): Promise<void> {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && ("topLinkUrl" in changes || "topLinkText" in changes)) void render();
 });
-window.navigation?.addEventListener("currententrychange", schedulePlacement);
-window.addEventListener("resize", schedulePlacement);
-document.addEventListener("scroll", schedulePlacement, { capture: true, passive: true });
+window.navigation?.addEventListener("currententrychange", () => schedulePlacement());
+window.addEventListener("resize", () => schedulePlacement());
+document.addEventListener(
+  "scroll",
+  // A scroll inside the header moves its contents without moving the header.
+  (event) => schedulePlacement(!(event.target instanceof Node && observedBar?.contains(event.target))),
+  { capture: true, passive: true },
+);
 // Both apps switch theme without a reload by changing html/body class or style.
 const themeObserver = new MutationObserver(() => host.isConnected && syncTheme());
 for (const el of [document.documentElement, document.body]) {
