@@ -92,6 +92,12 @@ function boot(): void {
   // the drag begins lets the answer arrive during the drag instead of after the drop.
   const askContext = () => send("calendar/context", {});
   let context: ReturnType<typeof askContext> | null = null;
+  // A popover is asked for by a drop or by Schedule…, and both wait for that answer
+  // first. By the time it comes things may have moved on, so each looks again
+  // before opening anything; these say what has happened in the meantime.
+  let dragging = false;
+  let dragsBegun = 0;
+  let awaitingAnswer = 0;
   attachDrag(panel.listElement, {
     begin(id) {
       if (!isContextAlive()) {
@@ -101,6 +107,8 @@ function boot(): void {
       panel.dispatch({ type: "dragStart", id });
       dragged = panel.selectedTasks();
       if (dragged.length === 0) return 0;
+      dragging = true;
+      dragsBegun++;
       panel.holdRenders(true);
       context = askContext();
       session.start(dragged.length, totalDurationMinutes(dragged, panel.currentSettings.defaultDuration));
@@ -115,6 +123,7 @@ function boot(): void {
       const tasks = dragged;
       const asked = context ?? askContext();
       context = null;
+      dragging = false;
       panel.holdRenders(false);
       if (!target) {
         overlay.announce("Not on a calendar slot. Nothing was created.");
@@ -122,11 +131,16 @@ function boot(): void {
       }
       const duration = totalDurationMinutes(tasks, panel.currentSettings.defaultDuration);
       overlay.announce(`Dropped on ${targetLabel(target, duration)}. Confirm the event details.`);
-      openConfirm(tasks, target, x, y, await asked);
+      awaitingAnswer++;
+      const answer = await asked;
+      awaitingAnswer--;
+      if (popover.isOpen) return; // never over one that is already up: it may be creating its event
+      openConfirm(tasks, target, x, y, answer);
     },
     cancel() {
       session.cancel();
       context = null;
+      dragging = false;
       panel.holdRenders(false);
       overlay.announce("Drag cancelled.");
     },
@@ -153,21 +167,26 @@ function boot(): void {
     );
   }
 
-  let scheduling = false;
   /**
    * The way to an event without a drag (keyboard, or no slot in reach): the same
    * popover, starting at the next quarter hour on the calendar's own clock.
    */
   async function schedule(tasks: TodoistTask[], anchor: DOMRect): Promise<void> {
-    if (scheduling || popover.isOpen) return;
+    // One request at a time: not on top of a popover, a drag, or an answer still awaited.
+    if (popover.isOpen || dragging || awaitingAnswer > 0) return;
     if (!isContextAlive()) {
       panel.markStale();
       return;
     }
     if (tasks.length === 0) return;
-    scheduling = true;
+    const drags = dragsBegun;
+    awaitingAnswer++;
     const answer = await askContext();
-    scheduling = false;
+    awaitingAnswer--;
+    // The answer can be slow. Opening now would be wrong if a popover has come up
+    // since (it would be replaced, even while creating its event), if a drag has
+    // begun, or if the panel this was asked from has been closed.
+    if (popover.isOpen || drags !== dragsBegun || !panel.open) return;
     const target: DropTarget = { kind: "timed", ...nextQuarterHour(Date.now(), answer.ok ? answer.data.timeZone : null) };
     overlay.announce(`${targetLabel(target, totalDurationMinutes(tasks, panel.currentSettings.defaultDuration))}. Confirm the event details.`);
     // Beside the panel rather than over it, level with the button or the row it was asked from.
@@ -252,7 +271,9 @@ function boot(): void {
     return path.includes(host) || path.includes(dock.host);
   });
   pushKeyHandler((event, fromUi) => panel.handleKey(event, fromUi));
-  pushKeyHandler((event, fromUi) => toasts.handleKey(event, fromUi));
+  // The toast's Undo shortcut is for the panel. With the popover up, ⌘/Ctrl+Z on one of
+  // its buttons would undo the previous event behind a dialog that is about something else.
+  pushKeyHandler((event, fromUi) => !popover.isOpen && toasts.handleKey(event, fromUi));
   pushKeyHandler((event) => popover.handleKey(event));
   startDevReload();
 }
