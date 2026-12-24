@@ -19,11 +19,14 @@ A Chrome extension (Manifest V3) that lets you drag Todoist tasks onto Google Ca
   - Month view creates all-day events.
 - No drag needed: **Schedule…** (or ⌘/Ctrl+Enter in the list) opens the same popover for the selection, or for the task under the keyboard cursor, starting at the next quarter hour.
 - A confirmation popover lets you edit the title (default "Todoist") and the times, and shows the numbered task list. It warns about recurring tasks. Then choose **Create & check off tasks** or **Create event only**.
-- The event description is plain text, one numbered task per line, with optional Todoist links:
+- The event description is plain text, one numbered task per line, with optional Todoist links. Each line of a task's own Todoist description follows as an indented bullet:
   ```
   1. Task title
+     • First line of its description
+     • Second line
   2. Task title
   ```
+- Optional **top bar link**: give it a URL (and a label, if you like) in the options, and it appears in the middle of the top bar on both Google Calendar and Todoist, for example to jump from one to the other. It opens in a new tab and gives way to the page's own header controls when they need the room.
 
 Unofficial. Not affiliated with Todoist (Doist) or Google.
 
@@ -82,6 +85,8 @@ Creating events through the API needs your own OAuth client ID. Without one, the
 | `https://api.todoist.com/*` | Todoist API v1 (list, close and reopen tasks) |
 | `https://www.googleapis.com/*` | Calendar API (insert, get and delete events; read the calendar's time zone) |
 
+The top bar link is a separate small content script that also runs on `https://app.todoist.com/*`. It reads the link's two preferences and makes no requests, so it needs no host permission of its own.
+
 All network calls happen in the background service worker. The content script never sees either token: the worker limits `chrome.storage.local` to extension contexts (`setAccessLevel`, part of the `storage` permission), so a script running in the Calendar page's content-script world cannot read the Todoist token.
 
 ## Development
@@ -89,7 +94,7 @@ All network calls happen in the background service worker. The content script ne
 ```bash
 npm run dev         # dev build: open Calendar tabs auto-reload on the next dev build
 npm run watch       # rebuild on change
-npm test            # Vitest unit tests (geometry, time zones, selection, description, flow)
+npm test            # Vitest unit tests (geometry, time zones, selection, description, flow, the panel, both API clients)
 npm run typecheck   # tsc --noEmit
 npm run check       # typecheck + test + build
 npm run package     # zip dist/ for the Chrome Web Store
@@ -102,6 +107,7 @@ npm run package     # zip dist/ for the Chrome Web Store
 | `src/content/dock.ts` | Docks the panel into Calendar's layout beside the rail (fragile; falls back to floating) |
 | `src/content/theme.ts` | Reads Calendar's light/dark theme, surface color, card radius and font at runtime |
 | `src/content/panel.ts`, `drag.ts`, `dragSession.ts`, `popover.ts`, `toast.ts` | In-page UI (closed Shadow DOM) |
+| `src/content/topLink.ts` | The optional top bar link, on Calendar and Todoist |
 | `src/core/` | Pure, unit-tested logic: selection, sections/pages, time/RFC 3339, description, filters, template URL, results |
 | `src/background/` | Service worker: Todoist and Calendar clients, create → close → undo flow |
 | `src/options/` | Options page |

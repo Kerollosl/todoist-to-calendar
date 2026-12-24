@@ -68,10 +68,6 @@ button { font: inherit; color: inherit; }
 .btn.primary:active { background: var(--primary); }
 .btn.text { border-color: transparent; padding: 0 12px; }
 .btn:disabled { opacity: .38; cursor: default; box-shadow: none; }
-.spinner {
-  width: 18px; height: 18px; border-radius: 50%; display: inline-block; vertical-align: middle;
-  border: 2px solid var(--border); border-top-color: var(--primary); animation: ttc-spin .8s linear infinite;
-}
 @keyframes ttc-spin { to { transform: rotate(360deg); } }
 .icon-btn svg.spin { animation: ttc-spin .8s linear infinite; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -269,7 +265,7 @@ export const PANEL_CSS = `
 }
 .fab.open { right: calc(var(--ttc-right, 0px) + 320px); }
 .fab[aria-pressed="true"] { background: var(--selected-bg); }
-.list.dragging, .list.dragging .row, .track.dragging, .track.dragging .row { cursor: grabbing; }
+.track.dragging, .track.dragging .row { cursor: grabbing; }
 `;
 
 export const RAIL_CSS = `
