@@ -678,3 +678,73 @@ describe("Panel focus while there is no list", () => {
     expect(on.onOpenChange).toHaveBeenCalledExactlyOnceWith(false, true);
   });
 });
+
+describe("Panel refreshes that cross or repeat", () => {
+  const pick = (panel: InstanceType<typeof Panel>, value: string) => {
+    panel.el.querySelector<HTMLElement>(".switcher")!.click();
+    panel.el.querySelector<HTMLElement>(`.menu [data-value="${value}"]`)!.click();
+  };
+
+  it("ignores the answer to a request that a newer one has overtaken", async () => {
+    const { panel, ids } = await openPanel(data([task("t1")]));
+    const slow = deferred(); // a refresh of the Inbox that takes its time
+    void panel.refresh();
+    const fast = deferred(); // meanwhile the user switches to All tasks
+    pick(panel, "preset:all");
+    fast.answer(data([task("t8"), task("t9")]));
+    await vi.waitFor(() => expect(ids()).toEqual(["t8", "t9"]));
+    slow.answer(data([task("t1"), task("t2")])); // the Inbox, arriving late
+    await settle();
+    expect(ids()).toEqual(["t8", "t9"]); // still All tasks, under the "All tasks" heading
+    expect(panel.el.querySelector(".switcher-label")!.textContent).toBe("All tasks");
+    expect(panel.el.querySelector<HTMLButtonElement>('[aria-label="Refresh tasks"]')!.disabled).toBe(false);
+  });
+
+  it("ignores a late failure the same way", async () => {
+    const { panel, ids } = await openPanel(data([task("t1")]));
+    const slow = deferred();
+    void panel.refresh();
+    const fast = deferred();
+    pick(panel, "preset:all");
+    fast.answer(data([task("t8")]));
+    await vi.waitFor(() => expect(ids()).toEqual(["t8"]));
+    slow.fail({ kind: "network", service: "todoist", message: "Couldn't reach Todoist." });
+    await settle();
+    expect(panel.el.querySelector<HTMLElement>(".status")!.hidden).toBe(true); // no notice about a request nobody is waiting for
+  });
+
+  it("redraws the same tasks on a new day, when their due labels have changed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 18, 23, 50));
+      const same = data([task("t1", { due: { date: "2026-11-18", is_recurring: false } })]);
+      const { panel, rows } = await openPanel(same);
+      const label = () => rows()[0]!.querySelector(".chip.due")!.textContent;
+      expect(label()).toBe("Today");
+      const row = rows()[0];
+      await panel.refresh(); // the same answer on the same day: the rows are left alone
+      expect(rows()[0]).toBe(row);
+      vi.setSystemTime(new Date(2026, 10, 19, 0, 5));
+      await panel.refresh(); // the same answer again, but it is now tomorrow
+      expect(label()).toBe("Yesterday");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the focus in the panel when the button that was pressed is rebuilt", async () => {
+    const { panel } = await openPanel(data([task("t1")]));
+    fail({ kind: "network", service: "todoist", message: "Couldn't reach Todoist." });
+    await panel.refresh();
+    const retry = () => panel.el.querySelector<HTMLButtonElement>(".status.notice button");
+    const pressed = retry()!;
+    pressed.focus();
+    const answer = deferred();
+    pressed.click(); // "Try again": the status line is rebuilt for the new attempt
+    expect(retry()).not.toBe(pressed);
+    expect(document.activeElement).toBe(retry()); // not dropped on the page with the old button
+    answer.answer(data([task("t1")]));
+    await vi.waitFor(() => expect(retry()).toBeNull());
+    expect(document.activeElement).toBe(panel.listElement); // the notice is gone: on to the list
+  });
+});
