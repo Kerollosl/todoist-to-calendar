@@ -542,6 +542,43 @@ describe("Panel starting view", () => {
     expect(panel.el.querySelector(".status p")?.textContent).toContain("Todoist error 404");
   });
 
+  it("keeps the remembered project through a Todoist outage, and still checks it once Todoist answers", async () => {
+    for (const error of [
+      { kind: "http", service: "todoist", status: 503, message: "Todoist error 503" },
+      { kind: "http", service: "todoist", message: "Couldn't find your Todoist Inbox." }, // no status: not Todoist's verdict on the project
+      { kind: "rate-limit", service: "todoist", status: 429, message: "Todoist rate limit reached." },
+      { kind: "offline", service: "todoist", message: "You're offline." },
+    ] satisfies ErrorInfo[]) {
+      synced = { defaultFilter: "last", lastView: "project:p7" };
+      sendMessage.mockClear();
+      reply = () => ({ ok: false, error });
+      const panel = new Panel(hooks());
+      document.body.replaceChildren(panel.el);
+      await panel.show();
+      await vi.waitFor(() => expect(panel.el.querySelector(".status button")).not.toBeNull());
+      expect(filters()).toEqual([{ kind: "project", projectId: "p7" }]);
+      expect(syncSet).not.toHaveBeenCalled(); // the Inbox did not overwrite the remembered project
+      expect(label(panel)).toBe("Project");
+
+      // Todoist is back and the project turns out to be gone after all: now the Inbox opens.
+      reply = () => ({ ok: false, error: { kind: "http", service: "todoist", status: 404, message: "Todoist error 404" } });
+      await panel.refresh();
+      await vi.waitFor(() => expect(filters()).toEqual([{ kind: "project", projectId: "p7" }, { kind: "project", projectId: "p7" }, { kind: "inbox" }]));
+      expect(syncSet).toHaveBeenCalledExactlyOnceWith({ lastView: "preset:inbox" });
+      syncSet.mockClear();
+    }
+  });
+
+  it("stops checking once the remembered project has loaded", async () => {
+    synced = { defaultFilter: "last", lastView: "project:p7" };
+    const { panel } = await openPanel(data([task("t1", { project_id: "p7" })], { projects: [inbox, work] }));
+    reply = () => ({ ok: false, error: { kind: "http", service: "todoist", status: 404, message: "Todoist error 404" } });
+    await panel.refresh(); // a later 404 is an error to show, not a reason to leave the view
+    expect(filters()).toEqual([{ kind: "project", projectId: "p7" }, { kind: "project", projectId: "p7" }]);
+    expect(label(panel)).toBe("Work");
+    expect(syncSet).not.toHaveBeenCalled();
+  });
+
   it("keeps the remembered project when the load only failed for lack of a connection", async () => {
     synced = { defaultFilter: "last", lastView: "project:p7" };
     reply = () => ({ ok: false, error: { kind: "network", service: "todoist", message: "Couldn't reach Todoist." } });

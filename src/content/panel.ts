@@ -298,11 +298,15 @@ export class Panel {
     const result = await send("tasks/list", { filter: resolveFilter(this.choice, this.settings.customQuery) });
     if (seq !== this.loadSeq) return; // a newer request superseded this one
     // A remembered project may have been deleted or archived since: Todoist then
-    // refuses the request or no longer lists it. Open the Inbox instead, once.
+    // no longer lists it, or refuses the request as the client's mistake (a 4xx).
+    // Open the Inbox instead. Anything else (offline, a 5xx during an outage) says
+    // nothing about the project: it stays remembered and is checked again next time.
     if (this.restoredProject && "projectId" in this.choice) {
       const id = this.choice.projectId;
-      this.restoredProject = false;
-      if (result.ok ? !result.data.projects.some((p) => p.id === id) : result.error.kind === "http") {
+      const status = result.ok ? 0 : (result.error.status ?? 0);
+      const gone = result.ok ? !result.data.projects.some((p) => p.id === id) : result.error.kind === "http" && status >= 400 && status < 500;
+      if (result.ok || gone) this.restoredProject = false;
+      if (gone) {
         this.choice = { preset: "inbox" };
         saveLastView(choiceToValue(this.choice));
         this.updateSwitcher();
