@@ -48,6 +48,7 @@ export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
 
   list.addEventListener("pointerdown", (down) => {
     if (down.button !== 0 || !down.isPrimary) return;
+    if ((down.target as Element).closest("a")) return; // a link in a row is pressed, not dragged
     const id = (down.target as Element).closest<HTMLElement>(".row")?.dataset.id;
     if (!id) return;
     down.preventDefault(); // no text selection, no native drag, no compat mousedown for Calendar

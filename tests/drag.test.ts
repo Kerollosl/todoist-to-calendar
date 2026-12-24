@@ -148,4 +148,18 @@ describe("attachDrag", () => {
     fire(rowEl("b"), "pointermove", 40, 40);
     expect(handlers.begin).toHaveBeenLastCalledWith("b");
   });
+
+  it("leaves a press on a link inside a row to the link", () => {
+    const { list, handlers, fire, rowEl } = setup();
+    const link = document.createElement("a");
+    link.append(document.createElement("span"));
+    rowEl("a").append(link);
+    const down = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, pointerId: 7, isPrimary: true, button: 0, clientX: 10, clientY: 10 });
+    link.firstElementChild!.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(false); // or the click that follows would never reach the link
+    fire(list, "pointermove", 60, 60);
+    fire(list, "pointerup", 60, 60);
+    expect(handlers.begin).not.toHaveBeenCalled();
+    expect(handlers.drop).not.toHaveBeenCalled();
+  });
 });

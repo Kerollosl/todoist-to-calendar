@@ -6,7 +6,9 @@ A Chrome extension (Manifest V3) that lets you drag Todoist tasks onto Google Ca
 - The panel opens on your **Inbox**, with one page per Todoist section, like board columns:
   - Swipe left and right on a trackpad, use the ‹ › buttons, click a section chip, or press ← →.
   - The "Inbox ▾" switcher picks any project (also paged by section) or Today & overdue, Today, Overdue, Upcoming, All tasks, or your own Todoist filter.
-  - Search across every section.
+  - Search across every section: titles, descriptions, project names and labels (`@errand`).
+  - Each row has an **Open in Todoist** link (shown on hover, or press O for the task under the keyboard cursor).
+  - Set **Default view** to *Last used* in the options to reopen the panel where you left it.
   - Rows look like Todoist's: priority ring, description preview, colored due date, duration, recurring icon, and nested subtasks.
 - Multi-select, across sections:
   - Click toggles a task, shift-click selects a range, and cmd/ctrl-click adds one.
@@ -31,7 +33,7 @@ Unofficial. Not affiliated with Todoist (Doist) or Google.
 - **Uncertain outcomes are checked, not retried.** Each event gets a client-chosen ID. If the insert's response is lost or unreadable (network error, 5xx, a cut-off reply), the extension looks the event up by that ID. If it still can't tell, it completes nothing and tells you to check your calendar. The same goes when the extension's own background worker stops answering mid-request: the popover says the event may or may not exist and does not offer a blind retry.
 - **Tasks are closed one at a time and never retried silently.** A rate limit, auth error or lost connection stops the run. The toast names every task that failed or wasn't attempted.
 - **Undo** (also ⌘/Ctrl+Z while the panel has the focus) reopens the completed tasks and deletes the event. **Reopen tasks only** keeps the event. Recurring tasks can't be un-advanced: completing one moves it to its next date, and the toast says so.
-- **Without Google access**, a drop opens a prefilled `calendar.google.com/calendar/render?action=TEMPLATE` page instead, and tasks are never checked off, because the event isn't real until you save it.
+- **Without Google access**, a drop opens a prefilled `calendar.google.com/calendar/render?action=TEMPLATE` page instead, and tasks are never checked off, because the event isn't real until you save it. The whole description travels in that link, so a very long task list is cut to fit: whole lines are kept from the top, and the last line says how many were left out.
 - **Time zones:** times are sent as RFC 3339 with an explicit offset plus a `timeZone` field. The zone is your primary calendar's own zone, read from the Calendar API, not hardcoded. If the grid's GMT label disagrees with that zone, the popover says so.
 
 ## Build and load

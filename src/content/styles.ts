@@ -200,7 +200,7 @@ export const PANEL_CSS = `
 
 /* ---- task rows (Todoist anatomy, Calendar selection) ---- */
 .row {
-  position: relative; display: grid; grid-template-columns: 12px 18px minmax(0, 1fr) 20px; column-gap: 8px; align-items: start;
+  position: relative; display: grid; grid-template-columns: 12px 18px minmax(0, 1fr) 16px 20px; column-gap: 8px; align-items: start;
   padding: 10px 6px 10px calc(2px + var(--depth, 0) * 18px); border-radius: 8px; cursor: grab;
   user-select: none; -webkit-user-select: none; touch-action: pan-y; transition: background-color .12s ease;
 }
@@ -231,6 +231,20 @@ export const PANEL_CSS = `
 .chip.due.tomorrow { color: var(--tomorrow); }
 .chip.due.week { color: var(--week); }
 .chip.due.overdue { color: var(--overdue); }
+/* Shown for the row under the pointer or the keyboard cursor; hidden (not just transparent) otherwise, so it cannot be pressed by accident. */
+.row-open {
+  width: 20px; height: 20px; margin: 0 -2px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--subtle); visibility: hidden; cursor: pointer; transition: background-color .12s ease, color .12s ease;
+}
+.row[aria-selected="true"] .row-open { color: inherit; }
+.track.keyboard .row.active .row-open, .row-open:focus-visible { visibility: visible; }
+@media (hover: hover) and (pointer: fine) {
+  .row:hover .row-open { visibility: visible; }
+  .row-open:hover { background: var(--press); color: var(--text); }
+  .row[aria-selected="true"] .row-open:hover { color: inherit; }
+}
+@media (hover: none) { .row-open { visibility: visible; } }
+.track.dragging .row-open { visibility: hidden; }
 .sel-mark {
   width: 20px; height: 20px; margin-top: 0; border-radius: 50%; display: grid; place-items: center;
   background: var(--primary); color: var(--on-primary); opacity: 0; transform: scale(.8);

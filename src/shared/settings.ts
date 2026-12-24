@@ -1,10 +1,10 @@
 // User preferences (chrome.storage.sync). The Todoist token is NOT here: it lives
 // in chrome.storage.local under TOKEN_KEY and is only read by the service worker.
-import type { FilterPreset } from "../core/filters";
+import type { DefaultView, FilterPreset } from "../core/filters";
 import { normalizeLinkText, normalizeLinkUrl } from "../core/topLink";
 
 export interface Settings {
-  defaultFilter: FilterPreset;
+  defaultFilter: DefaultView;
   customQuery: string;
   defaultDuration: number; // minutes, used when no selected task has a duration
   includeLinks: boolean; // append each task's Todoist URL to its description line
@@ -27,12 +27,13 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 const PRESETS: readonly FilterPreset[] = ["default", "today", "overdue", "upcoming", "inbox", "all", "custom"];
+const DEFAULT_VIEWS: readonly DefaultView[] = [...PRESETS, "last"];
 
 export function sanitizeSettings(raw: Partial<Record<keyof Settings, unknown>>): Settings {
   const duration = Number(raw.defaultDuration);
   return {
-    defaultFilter: PRESETS.includes(raw.defaultFilter as FilterPreset)
-      ? (raw.defaultFilter as FilterPreset)
+    defaultFilter: DEFAULT_VIEWS.includes(raw.defaultFilter as DefaultView)
+      ? (raw.defaultFilter as DefaultView)
       : DEFAULT_SETTINGS.defaultFilter,
     customQuery: typeof raw.customQuery === "string" ? raw.customQuery.trim() : "",
     defaultDuration:
@@ -52,4 +53,25 @@ export function sanitizeSettings(raw: Partial<Record<keyof Settings, unknown>>):
 export async function getSettings(): Promise<Settings> {
   const raw = await chrome.storage.sync.get(DEFAULT_SETTINGS as unknown as Record<string, unknown>);
   return sanitizeSettings(raw);
+}
+
+/**
+ * The view the panel was last left on (a choiceToValue() string), kept beside the
+ * settings for the "Last used" default view. It is state, not a preference, so it
+ * is not part of Settings.
+ */
+export const LAST_VIEW_KEY = "lastView";
+
+export async function getLastView(): Promise<string> {
+  const stored = (await chrome.storage.sync.get(LAST_VIEW_KEY))[LAST_VIEW_KEY];
+  return typeof stored === "string" ? stored : "";
+}
+
+/** Best effort: a view that could not be remembered is not worth an error. */
+export function saveLastView(value: string): void {
+  try {
+    void chrome.storage.sync.set({ [LAST_VIEW_KEY]: value }).catch(() => {});
+  } catch {
+    /* the extension was reloaded under this page */
+  }
 }

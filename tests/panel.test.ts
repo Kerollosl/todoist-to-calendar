@@ -28,9 +28,18 @@ const ok = (value: ListData) => (reply = () => ({ ok: true, data: structuredClon
 const fail = (error: ErrorInfo) => (reply = () => ({ ok: false, error }));
 const sendMessage = vi.fn(async (message: { type: string }) => (message.type === "tasks/list" ? reply() : { ok: true, data: null }));
 
+// chrome.storage.sync: empty unless a test fills `synced` (settings and the remembered view).
+let synced: Record<string, unknown> = {};
+const syncSet = vi.fn(async (items: Record<string, unknown>) => void Object.assign(synced, items));
 vi.stubGlobal("chrome", {
   runtime: { id: "test", sendMessage },
-  storage: { sync: { get: async (defaults: unknown) => defaults }, onChanged: { addListener: vi.fn() } },
+  storage: {
+    sync: {
+      get: async (keys: string | Record<string, unknown>) => (typeof keys === "string" ? { [keys]: synced[keys] } : { ...keys, ...synced }),
+      set: syncSet,
+    },
+    onChanged: { addListener: vi.fn() },
+  },
 });
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn() }));
 
@@ -53,6 +62,8 @@ async function openPanel(initial: ListData) {
 
 beforeEach(() => {
   sendMessage.mockClear();
+  syncSet.mockClear();
+  synced = {};
 });
 
 /** A reply the test resolves by hand, to look at the panel while a load is in flight. */
@@ -373,5 +384,144 @@ describe("Panel closing", () => {
     on.onOpenChange.mockClear();
     panel.close();
     expect(on.onOpenChange).toHaveBeenCalledExactlyOnceWith(false, false);
+  });
+});
+
+describe("Panel open in Todoist", () => {
+  const link = (row: HTMLElement) => row.querySelector<HTMLAnchorElement>("a.row-open");
+  // happy-dom would try to load the page, and decides so as the click passes the
+  // link: note the click and cancel it on the way down, before it gets there.
+  const watchClicks = (panel: InstanceType<typeof Panel>) => {
+    const opened: string[] = [];
+    panel.el.addEventListener(
+      "click",
+      (event) => {
+        const a = (event.target as Element).closest("a");
+        if (!a) return;
+        opened.push(a.href);
+        event.preventDefault();
+      },
+      true,
+    );
+    return opened;
+  };
+
+  it("gives each row a link to its task that opens apart from this page", async () => {
+    const { rows } = await openPanel(data([task("6X7rM8997g3RQmvh"), task("t2")]));
+    const a = link(rows().find((row) => row.dataset.id === "6X7rM8997g3RQmvh")!)!;
+    expect(a.href).toBe("https://app.todoist.com/app/task/6X7rM8997g3RQmvh");
+    expect(a.target).toBe("_blank");
+    expect(a.rel.split(" ").sort()).toEqual(["noopener", "noreferrer"]);
+    expect(a.getAttribute("aria-label")).toBe("Open in Todoist");
+    expect(a.tabIndex).toBe(-1); // one tab stop for the list, not one per task
+  });
+
+  it("leaves out the link when the ID is not one a Todoist URL can be built from", async () => {
+    const { rows } = await openPanel(data([task("../settings"), task("t2")]));
+    const [odd, fine] = ["../settings", "t2"].map((id) => rows().find((row) => row.dataset.id === id)!);
+    expect(link(odd!)).toBeNull();
+    expect(link(fine!)).not.toBeNull();
+    expect(odd!.children.length).toBe(fine!.children.length); // the row keeps its columns
+  });
+
+  it("opens the task without selecting it", async () => {
+    const { panel, rows } = await openPanel(data([task("t1"), task("t2")]));
+    const opened = watchClicks(panel);
+    link(rows()[1]!)!.firstElementChild!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(opened).toEqual(["https://app.todoist.com/app/task/t2"]);
+    expect(panel.selectedTasks()).toEqual([]);
+  });
+
+  it("opens the task under the keyboard cursor on O", async () => {
+    const { panel } = await openPanel(data([task("t1"), task("t2")]));
+    const opened = watchClicks(panel);
+    const key = (name: string, init: KeyboardEventInit = {}) => panel.handleKey(new KeyboardEvent("keydown", { key: name, ...init }), true);
+    panel.listElement.focus();
+    expect(key("o")).toBe(true); // no cursor yet: nothing to open
+    expect(opened).toEqual([]);
+    key("ArrowDown");
+    key("ArrowDown");
+    expect(key("o")).toBe(true);
+    expect(opened).toEqual(["https://app.todoist.com/app/task/t2"]);
+    expect(key("o", { ctrlKey: true })).toBe(false); // Ctrl+O stays the browser's
+    expect(opened).toHaveLength(1);
+    expect(panel.selectedTasks()).toEqual([]);
+  });
+});
+
+describe("Panel starting view", () => {
+  const inbox = { id: "inbox", name: "Inbox", child_order: 0, inbox_project: true };
+  const work = { id: "p7", name: "Work", child_order: 1 };
+  const filters = () => sendMessage.mock.calls.map(([message]) => (message as unknown as { filter: unknown }).filter);
+  const pick = (panel: InstanceType<typeof Panel>, value: string) => {
+    panel.el.querySelector<HTMLElement>(".switcher")!.click();
+    panel.el.querySelector<HTMLElement>(`.menu [data-value="${value}"]`)!.click();
+  };
+  const label = (panel: InstanceType<typeof Panel>) => panel.el.querySelector(".switcher-label")!.textContent;
+
+  it("opens on the default view and remembers nothing unless asked to", async () => {
+    synced = { defaultFilter: "today", lastView: "preset:all" };
+    const { panel } = await openPanel(data([task("t1")]));
+    expect(filters()).toEqual([{ kind: "query", query: "today" }]);
+    pick(panel, "preset:all");
+    await settle();
+    expect(syncSet).not.toHaveBeenCalled();
+  });
+
+  it("opens on the view it was last left on when the default view is Last used", async () => {
+    synced = { defaultFilter: "last", lastView: "preset:upcoming" };
+    const { panel } = await openPanel(data([task("t1")]));
+    expect(filters()).toEqual([{ kind: "query", query: "7 days" }]);
+    expect(label(panel)).toBe("Upcoming (7 days)");
+    pick(panel, "preset:all");
+    await settle();
+    expect(syncSet).toHaveBeenCalledExactlyOnceWith({ lastView: "preset:all" });
+  });
+
+  it("opens the Inbox the first time, before anything was remembered", async () => {
+    synced = { defaultFilter: "last" };
+    await openPanel(data([task("t1")]));
+    expect(filters()).toEqual([{ kind: "inbox" }]);
+  });
+
+  it("reopens a remembered project", async () => {
+    synced = { defaultFilter: "last", lastView: "project:p7" };
+    const { panel } = await openPanel(data([task("t1", { project_id: "p7" })], { projects: [inbox, work] }));
+    expect(filters()).toEqual([{ kind: "project", projectId: "p7" }]);
+    expect(label(panel)).toBe("Work");
+    expect(syncSet).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the Inbox when the remembered project is no longer listed", async () => {
+    synced = { defaultFilter: "last", lastView: "project:gone" };
+    const { panel, ids } = await openPanel(data([task("t1")], { projects: [inbox, work] }));
+    await vi.waitFor(() => expect(filters()).toEqual([{ kind: "project", projectId: "gone" }, { kind: "inbox" }]));
+    await vi.waitFor(() => expect(ids()).toEqual(["t1"]));
+    expect(label(panel)).toBe("Inbox");
+    expect(syncSet).toHaveBeenCalledExactlyOnceWith({ lastView: "preset:inbox" });
+  });
+
+  it("falls back to the Inbox when Todoist refuses the remembered project", async () => {
+    synced = { defaultFilter: "last", lastView: "project:gone" };
+    reply = () => ({ ok: false, error: { kind: "http", service: "todoist", status: 404, message: "Todoist error 404" } });
+    const panel = new Panel(hooks());
+    document.body.replaceChildren(panel.el);
+    await panel.show();
+    await vi.waitFor(() => expect(filters()).toEqual([{ kind: "project", projectId: "gone" }, { kind: "inbox" }]));
+    expect(filters()).toHaveLength(2); // once, not a loop: the Inbox failing too is shown as the error it is
+    expect(label(panel)).toBe("Inbox");
+    expect(panel.el.querySelector(".status p")?.textContent).toContain("Todoist error 404");
+  });
+
+  it("keeps the remembered project when the load only failed for lack of a connection", async () => {
+    synced = { defaultFilter: "last", lastView: "project:p7" };
+    reply = () => ({ ok: false, error: { kind: "network", service: "todoist", message: "Couldn't reach Todoist." } });
+    const panel = new Panel(hooks());
+    document.body.replaceChildren(panel.el);
+    await panel.show();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    await settle();
+    expect(filters()).toEqual([{ kind: "project", projectId: "p7" }]);
+    expect(syncSet).not.toHaveBeenCalled();
   });
 });

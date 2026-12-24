@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_QUERY, choiceToValue, matchesSearch, resolveFilter, sortModeFor, valueToChoice } from "../src/core/filters";
+import { DEFAULT_QUERY, choiceToValue, matchesSearch, resolveFilter, sortModeFor, startingChoice, valueToChoice } from "../src/core/filters";
 
 describe("resolveFilter", () => {
   it("defaults to today | overdue", () => {
@@ -49,5 +49,32 @@ describe("matchesSearch", () => {
   });
   it("matches everything for a blank query", () => {
     expect(matchesSearch(task, "", "   ")).toBe(true);
+  });
+  it("matches labels, with or without the @ a row shows them with", () => {
+    const labelled = { ...task, labels: ["Errand", "home"] };
+    expect(matchesSearch(labelled, "Work", "errand")).toBe(true);
+    expect(matchesSearch(labelled, "Work", "@home")).toBe(true);
+    expect(matchesSearch(labelled, "Work", "@errand sam")).toBe(true); // a label and a title word together
+    expect(matchesSearch(labelled, "Work", "@work")).toBe(false); // the project is not a label
+    expect(matchesSearch(labelled, "Work", "@office")).toBe(false);
+    expect(matchesSearch(task, "Work", "errand")).toBe(false); // no labels at all
+  });
+});
+
+describe("startingChoice", () => {
+  it("is the default view unless that is Last used", () => {
+    expect(startingChoice("today", "project:6X7", "")).toEqual({ preset: "today" });
+    expect(startingChoice("custom", "", "")).toEqual({ preset: "custom" });
+  });
+  it("is the remembered view for Last used", () => {
+    expect(startingChoice("last", "preset:upcoming", "")).toEqual({ preset: "upcoming" });
+    expect(startingChoice("last", "project:6X7", "")).toEqual({ projectId: "6X7" });
+    expect(startingChoice("last", "preset:custom", "#Work")).toEqual({ preset: "custom" });
+  });
+  it("is the Inbox when nothing usable was remembered", () => {
+    expect(startingChoice("last", "", "")).toEqual({ preset: "inbox" });
+    expect(startingChoice("last", "preset:nonsense", "")).toEqual({ preset: "inbox" });
+    expect(startingChoice("last", "project:", "")).toEqual({ preset: "inbox" });
+    expect(startingChoice("last", "preset:custom", "  ")).toEqual({ preset: "inbox" }); // its filter was cleared since
   });
 });

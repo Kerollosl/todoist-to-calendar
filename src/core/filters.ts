@@ -37,6 +37,21 @@ export function valueToChoice(value: string): FilterChoice | null {
   return null;
 }
 
+/** What the "Default view" setting may hold: a preset, or "last" for the view the panel was last left on. */
+export type DefaultView = FilterPreset | "last";
+
+/**
+ * The view a freshly loaded panel opens on. `lastView` is a remembered
+ * choiceToValue() string and may be stale or empty: anything unusable falls back
+ * to the Inbox, as does a remembered custom view whose filter has since been cleared.
+ */
+export function startingChoice(defaultView: DefaultView, lastView: string, customQuery: string): FilterChoice {
+  if (defaultView !== "last") return { preset: defaultView };
+  const last = valueToChoice(lastView);
+  if (!last || ("preset" in last && last.preset === "custom" && !customQuery.trim())) return { preset: "inbox" };
+  return last;
+}
+
 export function resolveFilter(choice: FilterChoice, customQuery: string): FilterSpec {
   if ("projectId" in choice) return { kind: "project", projectId: choice.projectId };
   switch (choice.preset) {
@@ -57,10 +72,15 @@ export function sortModeFor(choice: FilterChoice): "manual" | "due" {
   return choice.preset === "inbox" || choice.preset === "all" ? "manual" : "due";
 }
 
-/** Every whitespace-separated word must appear in the title, description or project name. */
-export function matchesSearch(task: Pick<TodoistTask, "content" | "description">, projectName: string, query: string): boolean {
+/**
+ * Every whitespace-separated word must appear in the title, description, project
+ * name or a label. Labels are searched the way a row shows them, so both `errand`
+ * and `@errand` find the label "errand".
+ */
+export function matchesSearch(task: Pick<TodoistTask, "content" | "description" | "labels">, projectName: string, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = `${task.content}\n${task.description}\n${projectName}`.toLowerCase();
+  const labels = (task.labels ?? []).map((label) => `@${label}`).join("\n");
+  const haystack = `${task.content}\n${task.description}\n${projectName}\n${labels}`.toLowerCase();
   return words.every((word) => haystack.includes(word));
 }

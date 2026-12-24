@@ -15,6 +15,7 @@ import {
   matchesSearch,
   resolveFilter,
   sortModeFor,
+  startingChoice,
   valueToChoice,
   type FilterChoice,
   type FilterPreset,
@@ -22,9 +23,9 @@ import {
 import { noticeText, panelBody, type PanelBody } from "../core/panelState";
 import { buildPages, pageOrder, type Page, type Row } from "../core/sections";
 import { EMPTY_SELECTION, reduceSelection, selectedInOrder, type SelectionAction, type SelectionState } from "../core/selection";
-import { descriptionPreview, dueInfo, formatDuration, plainTitle, priorityLabel, projectColor, projectOrder, taskDurationMinutes } from "../core/tasks";
+import { descriptionPreview, dueInfo, formatDuration, plainTitle, priorityLabel, projectColor, projectOrder, taskDurationMinutes, taskLink } from "../core/tasks";
 import { STALE_MESSAGE, isContextAlive, send } from "../shared/messages";
-import { DEFAULT_SETTINGS, getSettings, sanitizeSettings, type Settings } from "../shared/settings";
+import { DEFAULT_SETTINGS, getLastView, getSettings, sanitizeSettings, saveLastView, type Settings } from "../shared/settings";
 import type { ErrorInfo, TodoistProject, TodoistSection, TodoistTask } from "../shared/types";
 import { h, icon, type ICONS } from "./dom";
 
@@ -85,6 +86,8 @@ export class Panel {
   private pointerInside = false;
   private scrollFrame = 0;
   private searchTimer = 0;
+  /** The current view is a project remembered from an earlier visit and not yet seen to exist. */
+  private restoredProject = false;
   /** What the last successful load returned, so an identical answer doesn't rebuild the list. */
   private loadedSignature = "";
   /** View and search the pages on screen were built for (their scroll offsets only carry over within it). */
@@ -179,6 +182,7 @@ export class Panel {
       });
     });
     this.track.addEventListener("click", (event) => {
+      if ((event.target as Element).closest(".row-open")) return; // the link opens Todoist; it does not select
       const row = (event.target as Element).closest<HTMLElement>(".row");
       if (!row?.dataset.id) return;
       this.track.classList.remove("keyboard");
@@ -252,7 +256,10 @@ export class Panel {
       }
     }
     if (!this.choice) {
-      this.choice = { preset: this.settings.defaultFilter };
+      let lastView = "";
+      if (this.settings.defaultFilter === "last") lastView = await getLastView().catch(() => "");
+      this.choice = startingChoice(this.settings.defaultFilter, lastView, this.settings.customQuery);
+      this.restoredProject = "projectId" in this.choice;
       this.updateSwitcher();
     }
     void this.refresh(); // auto-refresh every time the panel opens
@@ -289,6 +296,18 @@ export class Panel {
     this.renderStatus();
     const result = await send("tasks/list", { filter: resolveFilter(this.choice, this.settings.customQuery) });
     if (seq !== this.loadSeq) return; // a newer request superseded this one
+    // A remembered project may have been deleted or archived since: Todoist then
+    // refuses the request or no longer lists it. Open the Inbox instead, once.
+    if (this.restoredProject && "projectId" in this.choice) {
+      const id = this.choice.projectId;
+      this.restoredProject = false;
+      if (result.ok ? !result.data.projects.some((p) => p.id === id) : result.error.kind === "http") {
+        this.choice = { preset: "inbox" };
+        saveLastView(choiceToValue(this.choice));
+        this.updateSwitcher();
+        return this.refresh();
+      }
+    }
     this.loading = false;
     const listShown = this.body().kind === "list";
     let sameTasks = true; // a failed refresh changes none
@@ -409,6 +428,10 @@ export class Panel {
       this.dispatch({ type: "toggleActive" });
       return true;
     }
+    if (event.key.toLowerCase() === "o" && !mod && !event.altKey && !event.shiftKey) {
+      this.track.querySelector<HTMLElement>(".row.active .row-open")?.click();
+      return true;
+    }
     if (mod && event.key.toLowerCase() === "a" && !event.shiftKey) {
       this.dispatch({ type: "selectAll" });
       return true;
@@ -508,6 +531,8 @@ export class Panel {
     this.track.focus({ preventScroll: true });
     if (!choice || (this.choice && choiceToValue(this.choice) === value)) return;
     this.choice = choice;
+    this.restoredProject = false;
+    if (this.settings.defaultFilter === "last") saveLastView(value);
     this.tasks = [];
     this.sections = [];
     this.hasLoaded = false;
@@ -716,6 +741,11 @@ export class Panel {
     if (minutes !== null) meta.append(h("span", { class: "chip", title: "Duration" }, icon("clock"), formatDuration(minutes)));
     for (const label of (task.labels ?? []).slice(0, 2)) meta.append(h("span", { class: "chip label" }, `@${label}`));
     const uiPriority = 5 - Math.min(4, Math.max(1, task.priority));
+    const link = taskLink(task.id);
+    // Not a tab stop (a long list would add hundreds): the keyboard opens the cursor's task with O.
+    const open = link
+      ? h("a", { class: "row-open", href: link, target: "_blank", rel: "noopener noreferrer", tabindex: "-1", draggable: "false", title: "Open in Todoist (O)", "aria-label": "Open in Todoist" }, icon("open"))
+      : null;
     const row = h(
       "div",
       { class: "row", role: "option", id: `ttc-task-${task.id}`, "data-id": task.id, "aria-selected": "false" },
@@ -728,6 +758,7 @@ export class Panel {
         preview ? h("div", { class: "row-desc" }, preview) : null,
         meta.childElementCount ? meta : null,
       ),
+      open ?? h("span", {}),
       h("span", { class: "sel-mark", "aria-hidden": "true" }, icon("check")),
     );
     if (depth) row.style.setProperty("--depth", String(depth));

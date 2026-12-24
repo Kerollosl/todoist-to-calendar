@@ -7,6 +7,15 @@ export function taskUrl(id: string): string {
 }
 
 /**
+ * The same link for a control that opens it, or null for an ID that does not look
+ * like one of Todoist's (letters, digits, "_" and "-"): the page it would open is
+ * then not ours to guess. Always https on app.todoist.com.
+ */
+export function taskLink(id: string): string | null {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? taskUrl(id) : null;
+}
+
+/**
  * `__bold__`, but not the double underscores of a name. As in Markdown, the
  * markers must not sit inside a word (`my__private__field`). Beyond Markdown,
  * a closing marker followed by `.ext` or `(` is read as code (`__init__.py`,

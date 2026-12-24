@@ -9,6 +9,7 @@ import {
   priorityLabel,
   projectColor,
   taskDurationMinutes,
+  taskLink,
   taskUrl,
   totalDurationMinutes,
 } from "../src/core/tasks";
@@ -84,6 +85,20 @@ describe("priority", () => {
 describe("taskUrl", () => {
   it("builds the web app link", () => {
     expect(taskUrl("6X7rM8997g3RQmvh")).toBe("https://app.todoist.com/app/task/6X7rM8997g3RQmvh");
+  });
+});
+
+describe("taskLink", () => {
+  it("links to the task on app.todoist.com over https", () => {
+    const link = taskLink("6X7rM8997g3RQmvh");
+    expect(link).toBe("https://app.todoist.com/app/task/6X7rM8997g3RQmvh");
+    expect(new URL(link!)).toMatchObject({ protocol: "https:", host: "app.todoist.com" });
+    expect(taskLink("8123456789")).toBe("https://app.todoist.com/app/task/8123456789"); // older numeric IDs
+  });
+  it("gives no link for an ID that could steer the URL somewhere else", () => {
+    for (const id of ["", "../../settings", "abc?x=1", "abc#frag", "a b", "javascript:alert(1)", "//evil.example", "a/b", "x".repeat(65)]) {
+      expect(taskLink(id)).toBeNull();
+    }
   });
 });
 
