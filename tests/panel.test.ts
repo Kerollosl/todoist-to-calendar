@@ -445,6 +445,18 @@ describe("Panel open in Todoist", () => {
     expect(a.tabIndex).toBe(-1); // one tab stop for the list, not one per task
   });
 
+  it("keeps the link's label out of the task's accessible name", async () => {
+    const { rows } = await openPanel(data([task("t1", { content: "Call **Sam**", description: "About the offer", labels: ["errand"] }), task("../odd")]));
+    const row = rows().find((r) => r.dataset.id === "t1")!;
+    expect(row.getAttribute("role")).toBe("option");
+    const named = row.getAttribute("aria-labelledby")!.split(" ").map((id) => row.querySelector(`[id="${id}"]`));
+    expect(named).toHaveLength(1);
+    expect(named[0]!.textContent).toBe("Call SamAbout the offer@errand"); // title, description and chips: what it was named by before the link
+    expect(named[0]!.contains(link(row))).toBe(false);
+    // Without a link there is nothing to keep out, and an odd ID is not used as an ID reference.
+    expect(rows().find((r) => r.dataset.id === "../odd")!.hasAttribute("aria-labelledby")).toBe(false);
+  });
+
   it("leaves out the link when the ID is not one a Todoist URL can be built from", async () => {
     const { rows } = await openPanel(data([task("../settings"), task("t2")]));
     const [odd, fine] = ["../settings", "t2"].map((id) => rows().find((row) => row.dataset.id === id)!);

@@ -781,14 +781,17 @@ export class Panel {
     const open = link
       ? h("a", { class: "row-open", href: link, target: "_blank", rel: "noopener noreferrer", tabindex: "-1", draggable: "false", title: "Open in Todoist (O)", "aria-label": "Open in Todoist" }, icon("open"))
       : null;
+    // The option is named by the task's own text. Without this the link's label would be
+    // read out as the end of every task's name. (A row has a link only when its ID is a plain token.)
+    const mainId = `ttc-task-${task.id}-text`;
     const row = h(
       "div",
-      { class: "row", role: "option", id: `ttc-task-${task.id}`, "data-id": task.id, "aria-selected": "false" },
+      { class: "row", role: "option", id: `ttc-task-${task.id}`, "data-id": task.id, "aria-selected": "false", "aria-labelledby": open ? mainId : null },
       h("span", { class: "grip", "aria-hidden": "true" }, icon("grip")),
       h("span", { class: "ring", "data-p": String(uiPriority), title: priorityLabel(task.priority), "aria-hidden": "true" }),
       h(
         "div",
-        { class: "row-main" },
+        { class: "row-main", id: mainId },
         h("div", { class: "row-title" }, plainTitle(task.content)),
         preview ? h("div", { class: "row-desc" }, preview) : null,
         meta.childElementCount ? meta : null,
