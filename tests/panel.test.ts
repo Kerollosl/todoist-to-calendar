@@ -36,16 +36,19 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn() }
 
 const { Panel } = await import("../src/content/panel");
 
+const hooks = () => ({ onOpenChange: vi.fn<(open: boolean, hadFocus: boolean) => void>(), onSchedule: vi.fn<(anchor: DOMRect) => void>() });
+
 async function openPanel(initial: ListData) {
   ok(initial);
-  const panel = new Panel({ onOpenChange: vi.fn() });
+  const on = hooks();
+  const panel = new Panel(on);
   document.body.replaceChildren(panel.el);
   await panel.show();
   // show() starts the first load without awaiting it; the refresh button is disabled while it runs.
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
   await vi.waitFor(() => expect(panel.el.querySelector<HTMLButtonElement>('[aria-label="Refresh tasks"]')!.disabled).toBe(false));
   const rows = () => [...panel.listElement.querySelectorAll<HTMLElement>(".row")];
-  return { panel, rows, ids: () => rows().map((row) => row.dataset.id) };
+  return { panel, on, rows, ids: () => rows().map((row) => row.dataset.id) };
 }
 
 beforeEach(() => {
@@ -70,7 +73,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 describe("Panel loading states", () => {
   it("shows only the skeleton until the first load answers", async () => {
     const load = deferred();
-    const panel = new Panel({ onOpenChange: vi.fn() });
+    const panel = new Panel(hooks());
     document.body.replaceChildren(panel.el);
     await panel.show();
     expect(view(panel)).toEqual({ skeleton: true, empty: null, listHidden: true, footer: "" });
@@ -130,7 +133,7 @@ describe("Panel when a refresh fails", () => {
 
   it("shows the full error when nothing was loaded yet", async () => {
     fail(network);
-    const panel = new Panel({ onOpenChange: vi.fn() });
+    const panel = new Panel(hooks());
     document.body.replaceChildren(panel.el);
     await panel.show();
     await vi.waitFor(() => expect(status(panel)).toEqual({ text: network.message, button: "Try again", notice: false }));
@@ -303,5 +306,72 @@ describe("Panel search", () => {
     const first = rows()[0];
     vi.advanceTimersByTime(1000);
     expect(rows()[0]).toBe(first);
+  });
+});
+
+describe("Panel scheduling without a drag", () => {
+  const scheduleBtn = (panel: InstanceType<typeof Panel>) => [...panel.el.querySelectorAll<HTMLButtonElement>(".foot button")].find((b) => b.textContent === "Schedule…")!;
+  const key = (panel: InstanceType<typeof Panel>, name: string, init: KeyboardEventInit = {}) => panel.handleKey(new KeyboardEvent("keydown", { key: name, ...init }), true);
+
+  it("offers Schedule… only while something is selected", async () => {
+    const { panel, on, rows } = await openPanel(data([task("t1"), task("t2")]));
+    expect(scheduleBtn(panel).hidden).toBe(true);
+    rows()[1]!.click();
+    expect(scheduleBtn(panel).hidden).toBe(false);
+    scheduleBtn(panel).click();
+    expect(on.onSchedule).toHaveBeenCalledTimes(1);
+    expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
+    panel.dispatch({ type: "clear" });
+    expect(scheduleBtn(panel).hidden).toBe(true);
+  });
+
+  it("schedules the selection on Ctrl+Enter or ⌘+Enter from the list", async () => {
+    const { panel, on, rows } = await openPanel(data([task("t1"), task("t2"), task("t3")]));
+    rows()[0]!.click();
+    rows()[2]!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    panel.listElement.focus();
+    expect(key(panel, "Enter", { ctrlKey: true })).toBe(true);
+    expect(key(panel, "Enter", { metaKey: true })).toBe(true);
+    expect(on.onSchedule).toHaveBeenCalledTimes(2);
+    expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t1", "t3"]); // Enter did not toggle anything
+  });
+
+  it("schedules the task under the keyboard cursor when nothing is selected", async () => {
+    const { panel, on } = await openPanel(data([task("t1"), task("t2")]));
+    panel.listElement.focus();
+    key(panel, "ArrowDown");
+    key(panel, "ArrowDown");
+    expect(panel.selectedTasks()).toEqual([]);
+    expect(key(panel, "Enter", { ctrlKey: true })).toBe(true);
+    expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
+    expect(on.onSchedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing with an empty list", async () => {
+    const { panel, on } = await openPanel(data([]));
+    panel.listElement.focus();
+    key(panel, "Enter", { ctrlKey: true });
+    expect(on.onSchedule).not.toHaveBeenCalled();
+  });
+});
+
+describe("Panel closing", () => {
+  it("says the focus was inside when closed from the keyboard, so it can be given a home", async () => {
+    const { panel, on } = await openPanel(data([task("t1")]));
+    panel.listElement.focus();
+    on.onOpenChange.mockClear();
+    panel.handleKey(new KeyboardEvent("keydown", { key: "Escape" }), true);
+    expect(panel.open).toBe(false);
+    expect(on.onOpenChange).toHaveBeenCalledExactlyOnceWith(false, true);
+  });
+
+  it("leaves the focus alone when it was elsewhere", async () => {
+    const { panel, on } = await openPanel(data([task("t1")]));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    on.onOpenChange.mockClear();
+    panel.close();
+    expect(on.onOpenChange).toHaveBeenCalledExactlyOnceWith(false, false);
   });
 });

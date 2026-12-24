@@ -6,6 +6,7 @@ import {
   formatOffset,
   formatSlotLabel,
   isValidZone,
+  nextQuarterHour,
   parseWall,
   toRfc3339,
   toWall,
@@ -86,5 +87,28 @@ describe("labels", () => {
     const label = norm(formatSlotLabel("2026-11-19", 1410, 60, "en-US"));
     expect(label).toContain("Nov 19");
     expect(label).toContain("Nov 20");
+  });
+});
+
+describe("nextQuarterHour", () => {
+  const at = (iso: string) => Date.parse(iso);
+  it("rounds up to the next quarter on the calendar's clock", () => {
+    expect(nextQuarterHour(at("2026-12-24T15:07:30Z"), "America/New_York")).toEqual({ date: "2026-12-24", minutes: 10 * 60 + 15 });
+    expect(nextQuarterHour(at("2026-12-24T15:00:00Z"), "UTC")).toEqual({ date: "2026-12-24", minutes: 15 * 60 + 15 });
+    expect(nextQuarterHour(at("2026-12-24T15:14:59Z"), "UTC")).toEqual({ date: "2026-12-24", minutes: 15 * 60 + 15 });
+    expect(nextQuarterHour(at("2026-12-24T15:15:00Z"), "UTC")).toEqual({ date: "2026-12-24", minutes: 15 * 60 + 30 });
+  });
+  it("uses the zone's own date and its odd offsets", () => {
+    // 20:40 UTC is already tomorrow, 02:10, in Kolkata (+05:30).
+    expect(nextQuarterHour(at("2026-12-24T20:40:00Z"), "Asia/Kolkata")).toEqual({ date: "2026-12-25", minutes: 2 * 60 + 15 });
+    expect(nextQuarterHour(at("2026-12-24T20:40:00Z"), "Asia/Kathmandu")).toEqual({ date: "2026-12-25", minutes: 2 * 60 + 30 }); // +05:45 → 02:25
+  });
+  it("rolls into the next day, month and year late in the evening", () => {
+    expect(nextQuarterHour(at("2026-12-24T23:50:00Z"), "UTC")).toEqual({ date: "2026-12-25", minutes: 0 });
+    expect(nextQuarterHour(at("2026-12-31T23:59:59Z"), "UTC")).toEqual({ date: "2027-01-01", minutes: 0 });
+  });
+  it("falls back to this browser's zone without one", () => {
+    const now = new Date(2026, 11, 24, 9, 20, 0); // local wall time, whatever the zone
+    expect(nextQuarterHour(now.getTime(), null)).toEqual({ date: "2026-12-24", minutes: 9 * 60 + 30 });
   });
 });

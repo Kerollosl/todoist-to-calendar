@@ -60,6 +60,7 @@ export class Panel {
   private readonly track: HTMLElement;
   private readonly countEl: HTMLElement;
   private readonly clearBtn: HTMLButtonElement;
+  private readonly scheduleBtn: HTMLButtonElement;
   private readonly live: HTMLElement;
 
   private isOpen = false;
@@ -91,7 +92,14 @@ export class Panel {
   private renderHeld = false;
   private renderPending = false;
 
-  constructor(private readonly hooks: { onOpenChange: (open: boolean) => void }) {
+  constructor(
+    private readonly hooks: {
+      /** `hadFocus`: the keyboard focus was in the panel when it closed, so it needs a new home. */
+      onOpenChange: (open: boolean, hadFocus: boolean) => void;
+      /** Schedule the selected tasks without a drag; `anchor` is where the request came from. */
+      onSchedule: (anchor: DOMRect) => void;
+    },
+  ) {
     this.switcherIcon = h("span", { class: "switcher-icon", "aria-hidden": "true" }, icon("inbox"));
     this.switcherLabel = h("span", { class: "switcher-label" }, "Inbox");
     this.switcher = h(
@@ -113,6 +121,12 @@ export class Panel {
     this.track = h("div", { class: "track", role: "listbox", "aria-label": "Todoist tasks", "aria-multiselectable": "true", tabindex: "0" });
     this.countEl = h("span", { class: "count" });
     this.clearBtn = h("button", { class: "btn text", type: "button", hidden: true }, "Clear");
+    const modKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+    this.scheduleBtn = h(
+      "button",
+      { class: "btn", type: "button", hidden: true, title: `Schedule at the next quarter hour (${modKey}Enter)`, "aria-keyshortcuts": "Control+Enter Meta+Enter" },
+      "Schedule…",
+    );
     this.live = h("div", { class: "sr-only", "aria-live": "polite" });
 
     this.el = h(
@@ -124,13 +138,14 @@ export class Panel {
       this.pager,
       this.status,
       this.track,
-      h("div", { class: "foot" }, this.countEl, this.clearBtn),
+      h("div", { class: "foot" }, this.countEl, this.clearBtn, this.scheduleBtn),
       this.live,
     );
 
     closeBtn.addEventListener("click", () => this.close());
     this.refreshBtn.addEventListener("click", () => void this.refresh());
     this.clearBtn.addEventListener("click", () => this.dispatch({ type: "clear" }));
+    this.scheduleBtn.addEventListener("click", () => this.schedule());
     this.switcher.addEventListener("click", () => (this.menuOpen ? this.closeMenu(true) : this.openMenu()));
     this.menu.addEventListener("click", (event) => {
       const item = (event.target as Element).closest<HTMLElement>("[role=option]");
@@ -219,7 +234,7 @@ export class Panel {
     if (this.isOpen) return;
     this.isOpen = true;
     this.el.hidden = false;
-    this.hooks.onOpenChange(true);
+    this.hooks.onOpenChange(true, false);
     // Render something useful before any await, so the panel is never blank.
     this.updateSwitcher();
     this.render();
@@ -246,9 +261,11 @@ export class Panel {
   close(): void {
     if (!this.isOpen) return;
     this.closeMenu(false);
+    // Hiding the panel would drop the keyboard focus on the page; let the owner place it.
+    const hadFocus = this.el.contains(this.activeElement());
     this.isOpen = false;
     this.el.hidden = true;
-    this.hooks.onOpenChange(false);
+    this.hooks.onOpenChange(false, hadFocus);
   }
 
   toggle(): void {
@@ -332,6 +349,13 @@ export class Panel {
     this.applySelection();
   }
 
+  /** The non-drag way to an event: hand the selection (or just the task under the cursor) to the owner. */
+  private schedule(): void {
+    if (this.sel.selected.size === 0 && this.sel.active) this.dispatch({ type: "toggleActive" });
+    if (this.sel.selected.size === 0) return;
+    this.hooks.onSchedule(this.scheduleBtn.getBoundingClientRect());
+  }
+
   /** Keyboard handling, called from the key firewall. Returns true when handled. */
   handleKey(event: KeyboardEvent, fromUi: boolean): boolean {
     if (!this.isOpen || !fromUi) return false;
@@ -374,6 +398,10 @@ export class Panel {
     if (move && !mod && !event.altKey) {
       this.track.classList.add("keyboard");
       this.dispatch({ type: "move", to: move, extend: event.shiftKey });
+      return true;
+    }
+    if (event.key === "Enter" && mod) {
+      this.schedule();
       return true;
     }
     if ((event.key === " " || event.key === "Enter") && !mod) {
@@ -785,6 +813,7 @@ export class Panel {
   private renderFooter(): void {
     const selected = this.sel.selected.size;
     this.clearBtn.hidden = selected === 0;
+    this.scheduleBtn.hidden = selected === 0;
     if (this.pages.length === 0) {
       this.countEl.textContent = "";
     } else if (selected > 0) {

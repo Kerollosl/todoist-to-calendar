@@ -3,11 +3,14 @@
 import { h, icon } from "./dom";
 
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface ToastAction {
   label: string;
   primary?: boolean;
+  /** Also runs on Ctrl/⌘+Z from our own UI: the toast sits far from the panel in the tab order. */
+  undo?: boolean;
   run: () => void | Promise<void>;
 }
 
@@ -23,7 +26,7 @@ export interface ToastOptions {
 
 export class Toasts {
   readonly el: HTMLElement;
-  private current: { node: HTMLElement; timer: number | undefined } | null = null;
+  private current: { node: HTMLElement; timer: number | undefined; undo: HTMLButtonElement | null } | null = null;
 
   constructor() {
     this.el = h("div", { class: "toast-layer" });
@@ -45,8 +48,14 @@ export class Toasts {
       actions,
       close,
     );
+    let undo: HTMLButtonElement | null = null;
     for (const action of options.actions ?? []) {
       const button = h("button", { class: `btn ${action.primary ? "primary" : "text"}`, type: "button" }, action.label);
+      if (action.undo && !undo) {
+        undo = button;
+        button.title = `${action.label} (${MOD_KEY}Z)`;
+        button.setAttribute("aria-keyshortcuts", "Control+Z Meta+Z");
+      }
       button.addEventListener("click", async () => {
         for (const b of actions.querySelectorAll("button")) b.disabled = true;
         button.textContent = "Working…";
@@ -61,7 +70,7 @@ export class Toasts {
     }
     close.addEventListener("click", () => this.dismiss());
 
-    const entry = { node, timer: undefined as number | undefined };
+    const entry = { node, timer: undefined as number | undefined, undo };
     this.current = entry;
     const arm = () => {
       clearTimeout(entry.timer);
@@ -93,6 +102,20 @@ export class Toasts {
       { duration: 150, easing: EASE_OUT, fill: "forwards" },
     );
     exit.finished.then(() => node.remove(), () => node.remove());
+  }
+
+  /**
+   * Ctrl/⌘+Z runs the showing toast's undo action. Only for keys from our own UI
+   * (Calendar has its own undo) and never from a text field, where it undoes typing.
+   */
+  handleKey(event: KeyboardEvent, fromUi: boolean): boolean {
+    const undo = this.current?.undo;
+    if (!undo || undo.disabled || !fromUi) return false;
+    if (event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return false;
+    const target = event.composedPath()[0];
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return false;
+    undo.click();
+    return true;
   }
 
   private pause(): void {

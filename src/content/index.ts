@@ -4,10 +4,10 @@ import { h, icon } from "./dom";
 import { initialTimes } from "../core/draft";
 import { describeCreate, describeSubmitFailure, describeUndo, safeEventLink } from "../core/results";
 import { totalDurationMinutes } from "../core/tasks";
-import { formatOffset, wallToUtcMs, zoneOffsetMinutes } from "../core/time";
+import { formatOffset, nextQuarterHour, wallToUtcMs, zoneOffsetMinutes } from "../core/time";
 import { isContextAlive, send } from "../shared/messages";
 import type { CalendarContext, CreateResult, EventDraft, TaskRef, TodoistTask } from "../shared/types";
-import { readGridOffset } from "./calendarGeometry";
+import { readGridOffset, type DropTarget } from "./calendarGeometry";
 import { attachDrag } from "./drag";
 import { DragSession, targetLabel } from "./dragSession";
 import { installKeyFirewall, pushKeyHandler } from "./keys";
@@ -44,11 +44,14 @@ function boot(): void {
   // Declared up front: callbacks below may fire while later pieces are still being created.
   let launcher: Launcher | null = null;
   const panel = new Panel({
-    onOpenChange: (open) => {
+    onOpenChange: (open, hadFocus) => {
       launcher?.setPressed(open);
       dock.setOpen(open);
       layout();
+      // Closed from the keyboard or its own Close button: go back to the button that opens it.
+      if (!open && hadFocus) launcher?.focus();
     },
+    onSchedule: (anchor) => void schedule(anchor),
   });
   const overlay = new DragOverlay();
   const popover = new ConfirmPopover();
@@ -117,26 +120,9 @@ function boot(): void {
         overlay.announce("Not on a calendar slot. Nothing was created.");
         return;
       }
-      const settings = panel.currentSettings;
-      const duration = totalDurationMinutes(tasks, settings.defaultDuration);
-      const refs: TaskRef[] = tasks.map((t) => ({ id: t.id, content: t.content, description: t.description, isRecurring: Boolean(t.due?.is_recurring) }));
-      const times = initialTimes(target, duration);
+      const duration = totalDurationMinutes(tasks, panel.currentSettings.defaultDuration);
       overlay.announce(`Dropped on ${targetLabel(target, duration)}. Confirm the event details.`);
-      const answer = await asked;
-      popover.open(
-        {
-          x,
-          y,
-          title: settings.defaultTitle,
-          times,
-          tasks: refs,
-          defaultDuration: settings.defaultDuration,
-          includeLinks: settings.includeLinks,
-          notes: answer.ok ? contextNotes(answer.data, times) : [],
-          submit: submitDraft,
-        },
-        () => panel.listElement.focus({ preventScroll: true }),
-      );
+      openConfirm(tasks, target, x, y, await asked);
     },
     cancel() {
       session.cancel();
@@ -145,6 +131,49 @@ function boot(): void {
       overlay.announce("Drag cancelled.");
     },
   });
+
+  /** The confirm popover for these tasks at this slot, beside the point (x, y). */
+  function openConfirm(tasks: TodoistTask[], target: DropTarget, x: number, y: number, answer: Awaited<ReturnType<typeof askContext>>): void {
+    const settings = panel.currentSettings;
+    const refs: TaskRef[] = tasks.map((t) => ({ id: t.id, content: t.content, description: t.description, isRecurring: Boolean(t.due?.is_recurring) }));
+    const times = initialTimes(target, totalDurationMinutes(tasks, settings.defaultDuration));
+    popover.open(
+      {
+        x,
+        y,
+        title: settings.defaultTitle,
+        times,
+        tasks: refs,
+        defaultDuration: settings.defaultDuration,
+        includeLinks: settings.includeLinks,
+        notes: answer.ok ? contextNotes(answer.data, times) : [],
+        submit: submitDraft,
+      },
+      () => panel.listElement.focus({ preventScroll: true }),
+    );
+  }
+
+  let scheduling = false;
+  /**
+   * The way to an event without a drag (keyboard, or no slot in reach): the same
+   * popover, starting at the next quarter hour on the calendar's own clock.
+   */
+  async function schedule(anchor: DOMRect): Promise<void> {
+    if (scheduling || popover.isOpen) return;
+    if (!isContextAlive()) {
+      panel.markStale();
+      return;
+    }
+    const tasks = panel.selectedTasks();
+    if (tasks.length === 0) return;
+    scheduling = true;
+    const answer = await askContext();
+    scheduling = false;
+    const target: DropTarget = { kind: "timed", ...nextQuarterHour(Date.now(), answer.ok ? answer.data.timeZone : null) };
+    overlay.announce(`${targetLabel(target, totalDurationMinutes(tasks, panel.currentSettings.defaultDuration))}. Confirm the event details.`);
+    // Beside the panel rather than over it, level with the button that was pressed.
+    openConfirm(tasks, target, panel.rect()?.left ?? anchor.left, anchor.top, answer);
+  }
 
   /** Heads-ups for the popover: fallback mode, sign-in prompt, time-zone mismatch. */
   function contextNotes(context: CalendarContext, times: { allDay: boolean; start: string }): string[] {
@@ -176,7 +205,7 @@ function boot(): void {
     const summary = describeCreate(result, draft.tasks, complete);
     const actions: ToastAction[] = [];
     if (result.mode === "api" && result.event) {
-      actions.push({ label: "Undo", run: () => runUndo(result, true) });
+      actions.push({ label: "Undo", undo: true, run: () => runUndo(result, true) });
       if (result.closed.length > 0) actions.push({ label: "Reopen tasks only", run: () => runUndo(result, false) });
     }
     const href = safeEventLink(result.event?.htmlLink);
@@ -224,6 +253,7 @@ function boot(): void {
     return path.includes(host) || path.includes(dock.host);
   });
   pushKeyHandler((event, fromUi) => panel.handleKey(event, fromUi));
+  pushKeyHandler((event, fromUi) => toasts.handleKey(event, fromUi));
   pushKeyHandler((event) => popover.handleKey(event));
   startDevReload();
 }

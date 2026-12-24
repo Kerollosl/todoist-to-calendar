@@ -22,6 +22,8 @@ export interface Launcher {
   /** Left edge of the rail in viewport px when docked in the rail, else null. */
   railLeft(): number | null;
   setPressed(open: boolean): void;
+  /** Put the keyboard focus on whichever button is showing. */
+  focus(): void;
   setTheme(theme: Theme): void;
 }
 
@@ -125,6 +127,10 @@ export function createLauncher(opts: {
       button.setAttribute("aria-pressed", String(open));
       opts.floatingButton.setAttribute("aria-pressed", String(open));
       opts.floatingButton.classList.toggle("open", open);
+    },
+    focus() {
+      if (mode === "rail" && host.isConnected) button.focus({ preventScroll: true });
+      else if (!opts.floatingButton.hidden) opts.floatingButton.focus({ preventScroll: true });
     },
     setTheme(theme) {
       host.dataset.theme = theme;

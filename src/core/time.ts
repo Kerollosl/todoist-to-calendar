@@ -111,6 +111,19 @@ export function zoneOffsetMinutes(zone: string, utcMs: number): number {
 }
 
 /**
+ * The next quarter-hour slot after the instant `nowMs`, as a date and minutes on
+ * the clock of `zone` (null: this browser's own zone). 10:07 gives 10:15, 10:15
+ * gives 10:30, and 23:50 gives 00:00 on the next day.
+ */
+export function nextQuarterHour(nowMs: number, zone: string | null): { date: string; minutes: number } {
+  const offset = zone ? zoneOffsetMinutes(zone, nowMs) : -new Date(nowMs).getTimezoneOffset();
+  const wall = new Date(nowMs + offset * 60_000); // read with the UTC getters below
+  const date = `${wall.getUTCFullYear()}-${pad(wall.getUTCMonth() + 1)}-${pad(wall.getUTCDate())}`;
+  const minutes = (Math.floor((wall.getUTCHours() * 60 + wall.getUTCMinutes()) / 15) + 1) * 15;
+  return minutes >= DAY_MINUTES ? { date: addDays(date, 1), minutes: minutes - DAY_MINUTES } : { date, minutes };
+}
+
+/**
  * Instant for a wall time in `zone`.
  *  - Ambiguous times (DST fall-back, e.g. 1:30 twice) resolve to the earlier one.
  *  - Skipped times (DST spring-forward, e.g. 2:30) resolve forward (→ 3:30),

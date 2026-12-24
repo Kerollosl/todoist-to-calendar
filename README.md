@@ -15,6 +15,7 @@ A Chrome extension (Manifest V3) that lets you drag Todoist tasks onto Google Ca
   - Day and week views snap to 15 minutes.
   - The header band above the grid creates an all-day event.
   - Month view creates all-day events.
+- No drag needed: **Schedule…** (or ⌘/Ctrl+Enter in the list) opens the same popover for the selection, or for the task under the keyboard cursor, starting at the next quarter hour.
 - A confirmation popover lets you edit the title (default "Todoist") and the times, and shows the numbered task list. It warns about recurring tasks. Then choose **Create & check off tasks** or **Create event only**.
 - The event description is plain text, one numbered task per line, with optional Todoist links:
   ```
@@ -29,7 +30,7 @@ Unofficial. Not affiliated with Todoist (Doist) or Google.
 - **Tasks are completed only after Google confirms the event exists.** If event creation fails, nothing in Todoist changes.
 - **Uncertain outcomes are checked, not retried.** Each event gets a client-chosen ID. If the insert's response is lost or unreadable (network error, 5xx, a cut-off reply), the extension looks the event up by that ID. If it still can't tell, it completes nothing and tells you to check your calendar. The same goes when the extension's own background worker stops answering mid-request: the popover says the event may or may not exist and does not offer a blind retry.
 - **Tasks are closed one at a time and never retried silently.** A rate limit, auth error or lost connection stops the run. The toast names every task that failed or wasn't attempted.
-- **Undo** reopens the completed tasks and deletes the event. **Reopen tasks only** keeps the event. Recurring tasks can't be un-advanced: completing one moves it to its next date, and the toast says so.
+- **Undo** (also ⌘/Ctrl+Z while the panel has the focus) reopens the completed tasks and deletes the event. **Reopen tasks only** keeps the event. Recurring tasks can't be un-advanced: completing one moves it to its next date, and the toast says so.
 - **Without Google access**, a drop opens a prefilled `calendar.google.com/calendar/render?action=TEMPLATE` page instead, and tasks are never checked off, because the event isn't real until you save it.
 - **Time zones:** times are sent as RFC 3339 with an explicit offset plus a `timeZone` field. The zone is your primary calendar's own zone, read from the Calendar API, not hardcoded. If the grid's GMT label disagrees with that zone, the popover says so.
 
