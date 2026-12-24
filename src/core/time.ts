@@ -110,17 +110,37 @@ export function zoneOffsetMinutes(zone: string, utcMs: number): number {
   return Math.round((asUtc - Math.floor(utcMs / 1000) * 1000) / 60_000);
 }
 
+const QUARTER_MS = 15 * 60_000;
+
 /**
  * The next quarter-hour slot after the instant `nowMs`, as a date and minutes on
  * the clock of `zone` (null: this browser's own zone). 10:07 gives 10:15, 10:15
  * gives 10:30, and 23:50 gives 00:00 on the next day.
+ *
+ * The answer is a wall time, which carries no offset: that is all the popover's
+ * date fields can hold, and toRfc3339() reads it back in the zone when the event
+ * is created. So it has to be a wall time that reads back as the instant meant
+ * here, and around a clock change the plain "round up" is not:
+ *  - In the hour that repeats when summer time ends, a wall time reads back as
+ *    its first occurrence. During the second one that is already in the past, so
+ *    the answer there is the first quarter hour after the repeat (in New York,
+ *    1:05 the second time round gives 2:00, not a 1:15 that was 50 minutes ago).
+ *  - Across the hour that is skipped when summer time starts, it is the first
+ *    time that exists (1:50 gives 3:00).
  */
 export function nextQuarterHour(nowMs: number, zone: string | null): { date: string; minutes: number } {
-  const offset = zone ? zoneOffsetMinutes(zone, nowMs) : -new Date(nowMs).getTimezoneOffset();
-  const wall = new Date(nowMs + offset * 60_000); // read with the UTC getters below
-  const date = `${wall.getUTCFullYear()}-${pad(wall.getUTCMonth() + 1)}-${pad(wall.getUTCDate())}`;
-  const minutes = (Math.floor((wall.getUTCHours() * 60 + wall.getUTCMinutes()) / 15) + 1) * 15;
-  return minutes >= DAY_MINUTES ? { date: addDays(date, 1), minutes: minutes - DAY_MINUTES } : { date, minutes };
+  const clock = zone && isValidZone(zone) ? zone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const wallAt = (utcMs: number) => fromUtcMs(utcMs + zoneOffsetMinutes(clock, utcMs) * 60_000);
+  const slot = (wall: string) => ({ date: wall.slice(0, 10), minutes: Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16)) });
+  const minute = Math.floor(nowMs / 60_000) * 60_000;
+  // Quarter hours are counted on the zone's clock, which need not line up with UTC's (+05:45).
+  const first = minute + QUARTER_MS - ((slot(wallAt(minute)).minutes * 60_000) % QUARTER_MS);
+  // A day of quarter hours is far more than any repeated hour lasts.
+  for (let at = first; at < first + DAY_MINUTES * 60_000; at += QUARTER_MS) {
+    const wall = wallAt(at);
+    if (wallToUtcMs(wall, clock) === at) return slot(wall);
+  }
+  return slot(wallAt(first));
 }
 
 /**

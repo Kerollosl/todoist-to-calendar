@@ -107,9 +107,52 @@ describe("nextQuarterHour", () => {
     expect(nextQuarterHour(at("2026-12-24T23:50:00Z"), "UTC")).toEqual({ date: "2026-12-25", minutes: 0 });
     expect(nextQuarterHour(at("2026-12-31T23:59:59Z"), "UTC")).toEqual({ date: "2027-01-01", minutes: 0 });
   });
-  it("falls back to this browser's zone without one", () => {
+  it("falls back to this browser's zone without one, or with one it does not know", () => {
     const now = new Date(2026, 11, 24, 9, 20, 0); // local wall time, whatever the zone
     expect(nextQuarterHour(now.getTime(), null)).toEqual({ date: "2026-12-24", minutes: 9 * 60 + 30 });
+    expect(nextQuarterHour(now.getTime(), "")).toEqual({ date: "2026-12-24", minutes: 9 * 60 + 30 });
+    expect(nextQuarterHour(now.getTime(), "Mars/Olympus_Mons")).toEqual({ date: "2026-12-24", minutes: 9 * 60 + 30 });
+  });
+
+  // What the event is created at: the slot read back in the zone, the way toRfc3339 does it.
+  const created = (nowIso: string, zone: string) => {
+    const slot = nextQuarterHour(at(nowIso), zone);
+    const rfc = toRfc3339(toWall(slot.date, slot.minutes), zone);
+    return { slot, rfc, minutesAhead: (Date.parse(rfc) - at(nowIso)) / 60_000 };
+  };
+
+  it("never proposes a time already past in the hour that repeats when summer time ends", () => {
+    // New York, 1 Nov 2026: 1:00-2:00 happens twice, first on EDT (-04:00), then on EST (-05:00).
+    // First time round, 1:15 reads back as the first 1:15, which is the one meant.
+    expect(created("2026-11-01T05:05:00Z", "America/New_York")).toEqual({ slot: { date: "2026-11-01", minutes: 75 }, rfc: "2026-11-01T01:15:00-04:00", minutesAhead: 10 });
+    // Second time round (1:05 EST), "1:15" would read back as the first one, 50 minutes ago: take 2:00.
+    expect(created("2026-11-01T06:05:00Z", "America/New_York")).toEqual({ slot: { date: "2026-11-01", minutes: 120 }, rfc: "2026-11-01T02:00:00-05:00", minutesAhead: 55 });
+    expect(created("2026-11-01T06:50:00Z", "America/New_York")).toEqual({ slot: { date: "2026-11-01", minutes: 120 }, rfc: "2026-11-01T02:00:00-05:00", minutesAhead: 10 });
+    // 1:50 the first time: the next quarter on the clock is 1:00 again, which is just as ambiguous.
+    expect(created("2026-11-01T05:50:00Z", "America/New_York")).toEqual({ slot: { date: "2026-11-01", minutes: 120 }, rfc: "2026-11-01T02:00:00-05:00", minutesAhead: 70 });
+    // Lord Howe Island repeats only half an hour (2:00 back to 1:30 on 5 Apr 2026).
+    expect(created("2026-04-04T15:05:00Z", "Australia/Lord_Howe")).toMatchObject({ slot: { date: "2026-04-05", minutes: 120 }, rfc: "2026-04-05T02:00:00+10:30", minutesAhead: 25 });
+  });
+
+  it("proposes a time that exists across the hour skipped when summer time starts", () => {
+    // New York, 8 Mar 2026: 1:59 EST is followed by 3:00 EDT.
+    expect(created("2026-03-08T06:50:00Z", "America/New_York")).toEqual({ slot: { date: "2026-03-08", minutes: 180 }, rfc: "2026-03-08T03:00:00-04:00", minutesAhead: 10 });
+    expect(created("2026-03-08T06:40:00Z", "America/New_York")).toMatchObject({ slot: { date: "2026-03-08", minutes: 105 }, minutesAhead: 5 });
+  });
+
+  it("is always ahead of now, and by no more than a quarter hour outside a repeated hour", () => {
+    for (const zone of ["America/New_York", "Europe/Berlin", "Asia/Kathmandu", "Australia/Lord_Howe", "Pacific/Chatham", "UTC"]) {
+      // Every 7 minutes through the two New York change-over days and an ordinary one.
+      for (const day of ["2026-03-08", "2026-11-01", "2026-12-24"]) {
+        for (let now = at(`${day}T00:00:00Z`); now < at(`${day}T23:59:00Z`); now += 7 * 60_000) {
+          const { minutesAhead, slot } = created(new Date(now).toISOString(), zone);
+          expect(minutesAhead, `${zone} ${new Date(now).toISOString()}`).toBeGreaterThan(0);
+          const repeated = zone === "America/New_York" && day === "2026-11-01" && now >= at("2026-11-01T05:45:00Z") && now < at("2026-11-01T07:00:00Z");
+          if (!repeated) expect(minutesAhead, `${zone} ${new Date(now).toISOString()}`).toBeLessThanOrEqual(15);
+          expect(slot.minutes % 15).toBe(0);
+        }
+      }
+    }
   });
 });
 
