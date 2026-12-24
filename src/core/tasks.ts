@@ -188,7 +188,6 @@ function shiftDays(iso: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Short, human due label relative to `now` (local time), e.g. "Today 2:30 PM", "Nov 12". */
 // Building a date formatter costs far more than using one, and a list asks for a
 // due label per row against the same `now`. Formatters are kept for as long as
 // that `now` object lives, which is one render: the next render builds its own,
@@ -209,6 +208,7 @@ function dueFormatter(now: Date, locale: string | undefined, format: keyof typeo
   return formatter;
 }
 
+/** Short, human due label relative to `now` (local time), e.g. "Today 2:30 PM", "Nov 12". */
 export function dueInfo(due: TodoistDue | null, now: Date, locale?: string): DueInfo | null {
   if (!due?.date) return null;
   const today = isoDate(now);
