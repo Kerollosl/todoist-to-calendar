@@ -17,6 +17,7 @@
 // Chromium 159, 2026-12-23): capturing earlier would turn every plain click on a
 // row into a click on the list, and selection would stop working.
 import { pushKeyHandler } from "./keys";
+import { NARROW } from "./styles";
 
 const THRESHOLD_PX = 4;
 
@@ -51,6 +52,8 @@ export function attachDrag(list: HTMLElement, handlers: DragHandlers): void {
     if ((down.target as Element).closest("a")) return; // a link in a row is pressed, not dragged
     const id = (down.target as Element).closest<HTMLElement>(".row")?.dataset.id;
     if (!id) return;
+    // In a bottom sheet a finger scrolls the list and swipes between sections (see styles.ts); a tap still selects.
+    if (down.pointerType === "touch" && matchMedia(NARROW).matches) return;
     down.preventDefault(); // no text selection, no native drag, no compat mousedown for Calendar
     list.focus({ preventScroll: true });
     abort?.();

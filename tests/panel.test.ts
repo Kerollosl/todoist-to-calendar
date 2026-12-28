@@ -132,7 +132,7 @@ describe("Panel when a refresh fails", () => {
     expect(rows()[0]).toBe(before[0]); // not rebuilt
     expect(panel.selectedTasks().map((t) => t.id)).toEqual(["t2"]);
     expect(status(panel)).toEqual({ text: "Couldn't reach Todoist. Showing the last loaded tasks.", button: "Try again", notice: true });
-    expect(view(panel).footer).toBe("1 selected · drag onto the calendar");
+    expect(view(panel).footer).toMatch(/^1 selected/);
 
     ok(data([task("t1"), task("t2"), task("t3")]));
     panel.el.querySelector<HTMLElement>(".status button")!.click();

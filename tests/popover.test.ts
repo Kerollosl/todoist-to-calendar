@@ -85,3 +85,47 @@ describe("ConfirmPopover keys", () => {
     expect(popover.isOpen).toBe(false);
   });
 });
+
+describe("ConfirmPopover times", () => {
+  const input = (label: string) => popover.el.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  const change = (el: HTMLInputElement, value: string) => {
+    el.value = value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const showsEndDate = () => !input("End date").closest("[hidden]");
+  const submitted = async () => {
+    popover.el.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    const { allDay, start, end } = submit.mock.calls[0]![0];
+    return { allDay, start, end };
+  };
+
+  it("shows one date for an event within a day, and keeps the length when the start moves", async () => {
+    popover.open(request(), () => {});
+    expect(showsEndDate()).toBe(false);
+    change(input("Start time"), "09:30");
+    change(input("Start date"), "2026-11-20");
+    expect(input("End time").value).toBe("10:15");
+    expect(await submitted()).toEqual({ allDay: false, start: "2026-11-20T09:30", end: "2026-11-20T10:15" });
+  });
+
+  it("shows the end date once the event runs past midnight, and lets it be moved", async () => {
+    popover.open(request(), () => {});
+    change(input("End time"), "01:00");
+    expect(showsEndDate()).toBe(true);
+    expect(input("End date").value).toBe("2026-11-20");
+    change(input("End date"), "2026-11-21");
+    expect(await submitted()).toEqual({ allDay: false, start: "2026-11-19T14:00", end: "2026-11-21T01:00" });
+  });
+
+  it("offers a date range for all day", async () => {
+    popover.open(request(), () => {});
+    const allDay = popover.el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    allDay.checked = true;
+    allDay.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(input("Start time").closest("[hidden]")).not.toBeNull();
+    expect(showsEndDate()).toBe(true);
+    change(input("End date"), "2026-11-20");
+    expect(await submitted()).toEqual({ allDay: true, start: "2026-11-19", end: "2026-11-20" });
+  });
+});

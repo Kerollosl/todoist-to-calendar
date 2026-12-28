@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDescription, buildEventBody, convertTimes, descriptionLines, initialTimes, newEventId, validateDraft } from "../src/core/draft";
+import { buildDescription, buildEventBody, convertTimes, descriptionLines, initialTimes, newEventId, validateDraft, withEndTime } from "../src/core/draft";
 import type { EventDraft } from "../src/shared/types";
 
 const tasks = [
@@ -136,5 +136,24 @@ describe("newEventId", () => {
     const id = newEventId("3F2504E0-4F89-11D3-9A0C-0305E82C3301");
     expect(id).toBe("ttc3f2504e04f8911d39a0c0305e82c3301");
     expect(id).toMatch(/^[0-9a-v]{5,1024}$/);
+  });
+});
+
+describe("withEndTime", () => {
+  const timed = (start: string, end: string) => ({ allDay: false, start, end });
+
+  it("keeps the end on the start's day", () => {
+    expect(withEndTime(timed("2026-11-19T14:00", "2026-11-19T14:45"), "16:30").end).toBe("2026-11-19T16:30");
+  });
+
+  it("runs past midnight when the time is not after the start, and comes back", () => {
+    const late = withEndTime(timed("2026-12-31T23:00", "2026-12-31T23:30"), "00:30");
+    expect(late.end).toBe("2027-01-01T00:30");
+    expect(withEndTime(late, "23:45").end).toBe("2026-12-31T23:45");
+    expect(withEndTime(late, "23:00").end).toBe("2027-01-01T23:00");
+  });
+
+  it("keeps the end date of an event a day or longer", () => {
+    expect(withEndTime(timed("2026-11-19T09:00", "2026-11-21T09:00"), "17:00").end).toBe("2026-11-21T17:00");
   });
 });

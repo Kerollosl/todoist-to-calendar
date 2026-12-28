@@ -162,4 +162,23 @@ describe("attachDrag", () => {
     expect(handlers.begin).not.toHaveBeenCalled();
     expect(handlers.drop).not.toHaveBeenCalled();
   });
+
+  it("leaves a finger to scrolling and swiping in a narrow window, but not the mouse, and not in a wide one", () => {
+    let narrow = true;
+    vi.stubGlobal("matchMedia", () => ({ matches: narrow }));
+    const { list, handlers, fire, rowEl } = setup();
+    const swipe = (pointerType: string) => {
+      fire(rowEl("a"), "pointerdown", 100, 10, { pointerType });
+      fire(rowEl("a"), "pointermove", 60, 10, { pointerType });
+      fire(list, "pointerup", 60, 10, { pointerType });
+    };
+    swipe("touch");
+    expect(handlers.begin).not.toHaveBeenCalled();
+    swipe("mouse");
+    expect(handlers.begin).toHaveBeenCalledTimes(1);
+    narrow = false;
+    swipe("touch");
+    expect(handlers.begin).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
 });
