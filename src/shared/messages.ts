@@ -2,11 +2,18 @@
 // and the service worker. Every network call goes through the worker so tokens
 // never reach a web page context.
 import type {
+  AddResult,
   CalendarContext,
+  CompleteResult,
   CreateResult,
   ErrorInfo,
   EventDraft,
+  FilesRead,
   FilterSpec,
+  FoundTasks,
+  FreeSlot,
+  ImportEvent,
+  RemoveResult,
   TodoistProject,
   TodoistSection,
   TodoistTask,
@@ -20,12 +27,21 @@ export interface Api {
     /** `sections` is filled for project and Inbox views (empty for filter views). */
     res: { tasks: TodoistTask[]; projects: TodoistProject[]; sections: TodoistSection[] };
   };
+  /** The same tasks as they are in Todoist now, in the order asked for. */
+  "tasks/get": { req: { ids: string[] }; res: FoundTasks };
+  "tasks/complete": { req: { ids: string[] }; res: CompleteResult };
   "todoist/test": { req: Record<string, never>; res: { projectCount: number } };
   "calendar/context": { req: Record<string, never>; res: CalendarContext };
+  "calendar/freeSlot": { req: { minutes: number }; res: FreeSlot };
   "google/connect": { req: Record<string, never>; res: CalendarContext };
   "google/disconnect": { req: Record<string, never>; res: CalendarContext };
   "event/create": { req: { draft: EventDraft; complete: boolean }; res: CreateResult };
   "undo": { req: UndoRequest; res: UndoResult };
+  "ics/read": { req: { files: { name: string; text: string }[] }; res: FilesRead };
+  "ics/add": { req: { events: ImportEvent[]; calendarId: string }; res: AddResult };
+  "ics/remove": { req: { ids: string[]; calendarId: string }; res: RemoveResult };
+  /** Open claude.ai with the sorting prompt for this Inbox or project page. */
+  "claude/open": { req: { projectUrl: string }; res: null };
   "options/open": { req: Record<string, never>; res: null };
   /** Dev builds only: reload the extension after a rebuild. */
   "dev/reload": { req: Record<string, never>; res: null };
@@ -37,12 +53,19 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: ErrorInfo };
 
 const TYPES: ReadonlySet<string> = new Set<ApiType>([
   "tasks/list",
+  "tasks/get",
+  "tasks/complete",
   "todoist/test",
   "calendar/context",
+  "calendar/freeSlot",
   "google/connect",
   "google/disconnect",
   "event/create",
   "undo",
+  "ics/read",
+  "ics/add",
+  "ics/remove",
+  "claude/open",
   "options/open",
   "dev/reload",
 ]);
@@ -50,6 +73,18 @@ const TYPES: ReadonlySet<string> = new Set<ApiType>([
 export function isApiRequest(message: unknown): message is ApiRequest {
   return typeof message === "object" && message !== null && TYPES.has((message as { type?: unknown }).type as string);
 }
+
+/** What the script on Todoist's page may ask for. Everything else is for Calendar and our own pages. */
+export const TODOIST_PAGE_TYPES: ReadonlySet<ApiType> = new Set<ApiType>([
+  "tasks/get",
+  "tasks/complete",
+  "calendar/context",
+  "calendar/freeSlot",
+  "event/create",
+  "undo",
+  "claude/open",
+  "options/open",
+]);
 
 export const STALE_MESSAGE = "Todoist → Calendar was updated. Reload this tab to keep using it.";
 const NO_REPLY_MESSAGE = "The extension didn't respond. Try again.";

@@ -73,7 +73,10 @@ const fields = {
   includeLinks: $<HTMLInputElement>("includeLinks"),
   topLinkText: $<HTMLInputElement>("topLinkText"),
   topLinkUrl: $<HTMLInputElement>("topLinkUrl"),
+  todoistBar: $<HTMLInputElement>("todoistBar"),
+  sortWithClaude: $<HTMLInputElement>("sortWithClaude"),
 };
+if (/Mac/.test(navigator.platform)) $("copy-keys").textContent = "⌘⇧C";
 const topLinkStatus = $("toplink-status");
 
 function fillPrefs(settings: Settings): void {
@@ -84,6 +87,8 @@ function fillPrefs(settings: Settings): void {
   fields.includeLinks.checked = settings.includeLinks;
   fields.topLinkText.value = settings.topLinkText;
   fields.topLinkUrl.value = settings.topLinkUrl;
+  fields.todoistBar.checked = settings.todoistBar;
+  fields.sortWithClaude.checked = settings.sortWithClaude;
 }
 
 /** The form as it stands, sanitized the same way it is stored. */
@@ -96,15 +101,21 @@ function readPrefs(): Settings {
     includeLinks: fields.includeLinks.checked,
     topLinkText: fields.topLinkText.value,
     topLinkUrl: fields.topLinkUrl.value,
+    todoistBar: fields.todoistBar.checked,
+    sortWithClaude: fields.sortWithClaude.checked,
   });
 }
 
 let saveTimer: number | undefined;
+let pageTouched = false; // "Saved." belongs in the section that was changed
+for (const key of ["todoistBar", "sortWithClaude"] as const) fields[key].addEventListener("change", () => (pageTouched = true));
 function savePrefs(): void {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(async () => {
     const settings = readPrefs();
     await chrome.storage.sync.set(settings);
+    if (pageTouched) setStatus($("page-status"), "Saved.", "ok");
+    pageTouched = false;
     if (fields.topLinkUrl.value.trim() && !settings.topLinkUrl) {
       setStatus(topLinkStatus, "That URL isn't valid (http or https only), so the link is hidden.", "bad");
     } else {
@@ -146,6 +157,7 @@ function renderGoogle(ctx: CalendarContext | null): void {
   $<HTMLButtonElement>("g-connect").disabled = !clientId;
   $("g-connect").hidden = connected;
   $("g-disconnect").hidden = !clientId || !connected;
+  $("g-calendars").hidden = $("g-calendars-note").hidden = !connected || ctx!.allCalendars;
 }
 
 async function refreshGoogle(): Promise<void> {
@@ -154,7 +166,7 @@ async function refreshGoogle(): Promise<void> {
   if (!result.ok) setStatus(gStatus, result.error.message, "bad");
 }
 
-$("g-connect").addEventListener("click", async () => {
+async function connect(): Promise<void> {
   setStatus(gStatus, "Waiting for Google…");
   const result = await send("google/connect", {});
   if (result.ok) {
@@ -163,7 +175,9 @@ $("g-connect").addEventListener("click", async () => {
   } else {
     setStatus(gStatus, result.error.message, "bad");
   }
-});
+}
+$("g-connect").addEventListener("click", () => void connect());
+$("g-calendars").addEventListener("click", () => void connect()); // asks for what is still missing
 $("g-disconnect").addEventListener("click", async () => {
   const result = await send("google/disconnect", {});
   if (result.ok) {

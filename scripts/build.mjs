@@ -21,7 +21,8 @@ const watch = process.argv.includes("--watch");
 const dev = process.argv.includes("--dev");
 const BUILD_ID = Date.now().toString(36);
 const DEV_STAMP = "dev-build.txt";
-const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+// The second one only lists the calendars (see src/background/gcal.ts).
+const CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
 
 async function readDotEnv() {
   try {
@@ -52,7 +53,7 @@ async function writeManifest() {
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) {
       throw new Error(`GOOGLE_CLIENT_ID does not look like an OAuth client ID: "${clientId}"`);
     }
-    manifest.oauth2 = { client_id: clientId, scopes: [CALENDAR_SCOPE] };
+    manifest.oauth2 = { client_id: clientId, scopes: CALENDAR_SCOPES };
   }
   if (dev) {
     // Only dev builds expose the stamp file the content script polls (see src/content/devReload.ts).
@@ -66,6 +67,8 @@ async function writeManifest() {
 async function copyStatic() {
   await cp(path.join(root, "icons"), path.join(dist, "icons"), { recursive: true });
   await cp(path.join(root, "src/options/options.html"), path.join(dist, "options.html"));
+  await cp(path.join(root, "src/todoist/page.css"), path.join(dist, "todoist.css"));
+  await cp(path.join(root, "THIRD-PARTY-NOTICES.md"), path.join(dist, "THIRD-PARTY-NOTICES.md"));
 }
 
 const shared = {
@@ -79,6 +82,7 @@ const shared = {
 const entries = [
   { entryPoints: [path.join(root, "src/background/index.ts")], outfile: path.join(dist, "background.js"), format: "esm" },
   { entryPoints: [path.join(root, "src/content/index.ts")], outfile: path.join(dist, "content.js"), format: "iife" },
+  { entryPoints: [path.join(root, "src/todoist/index.ts")], outfile: path.join(dist, "todoist.js"), format: "iife" },
   { entryPoints: [path.join(root, "src/content/topLink.ts")], outfile: path.join(dist, "topLink.js"), format: "iife" },
   { entryPoints: [path.join(root, "src/options/options.ts")], outfile: path.join(dist, "options.js"), format: "iife" },
 ];

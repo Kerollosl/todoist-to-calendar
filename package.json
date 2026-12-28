@@ -1,8 +1,8 @@
 {
   "name": "todoist-to-calendar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Chrome extension: drag Todoist tasks onto Google Calendar to create one event.",
+  "description": "Chrome extension: turn Todoist tasks into Google Calendar events, and add calendar files.",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -15,12 +15,14 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run build",
+    "update": "node scripts/update-all.mjs",
     "package": "bash scripts/package.sh"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.9",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
+    "ical.js": "^2.2.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

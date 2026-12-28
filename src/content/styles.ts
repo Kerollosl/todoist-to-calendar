@@ -390,6 +390,41 @@ export const POPOVER_CSS = `
 }
 `;
 
+export const IMPORT_CSS = `
+/* Events from a calendar file: a centered dialog, and the veil while files hover over the page. */
+.backdrop.dim { background: rgba(0, 0, 0, .4); }
+.popover.import {
+  top: 50%; left: 50%; translate: -50% -50%; width: min(480px, calc(100vw - 24px)); max-height: min(640px, calc(100vh - 48px));
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.import > * { flex: none; }
+.import-title { margin: 4px 0 12px; font: 400 22px/28px var(--font-display); outline: none; }
+.import .warn { max-height: 160px; overflow: auto; }
+.import .warn p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.import .warn a { color: inherit; }
+.import-list { flex: 1 1 auto; min-height: 64px; margin: 0 -12px; padding: 0; overflow: auto; list-style: none; }
+.import-list label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 14px; padding: 8px 12px; border-radius: 10px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .import-list label:hover { background: var(--hover); } }
+.import-list input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--primary); }
+.import-name, .import-meta { display: block; overflow-wrap: anywhere; }
+.import-meta { color: var(--subtle); font: 400 13px/18px var(--font); }
+.import-list label:has(input:not(:checked)) .import-name { color: var(--subtle); }
+.import-where { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--muted); }
+.import-where span { flex: none; }
+.import-calendar {
+  flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--surface); color: var(--text);
+  font: 400 14px/20px var(--font);
+}
+.import .error { margin: 12px 0 0; }
+.popover.import .actions { grid-template-columns: 1fr; }
+.drop-veil { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.drop-note {
+  padding: 28px 40px; border: 2px dashed var(--primary); border-radius: 24px; background: var(--menu); box-shadow: var(--shadow);
+  font: 500 18px/24px var(--font-display); color: var(--text); text-align: center;
+}
+@media ${NARROW} { .popover.import { translate: none; width: auto; } }
+`;
+
 export const TOAST_CSS = `
 /* Calendar's snackbar: bottom-left, inverse surface, blue text actions. */
 .toast-layer { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 5; }

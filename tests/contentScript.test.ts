@@ -3,10 +3,10 @@
 // the confirm popover are wired together. The page is empty (no Calendar), the
 // worker is a stub, and the drag gesture and the grid geometry are replaced, so
 // the handlers can be called directly.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragHandlers } from "../src/content/drag";
 import type { Api, Result } from "../src/shared/messages";
-import type { TodoistTask } from "../src/shared/types";
+import type { ImportEvent, TodoistTask } from "../src/shared/types";
 
 type Reply<K extends keyof Api> = Result<Api[K]["res"]>;
 
@@ -30,7 +30,7 @@ vi.mock("../src/content/dragSession", () => ({
 
 const task = (id: string): TodoistTask => ({ id, content: `Task ${id}`, description: "", project_id: "inbox", priority: 1, due: null, duration: null, child_order: Number(id.slice(1)) });
 const list = (...ids: string[]): Reply<"tasks/list"> => ({ ok: true, data: { tasks: ids.map(task), projects: [{ id: "inbox", name: "Inbox", child_order: 0, inbox_project: true }], sections: [] } });
-const CONTEXT: Reply<"calendar/context"> = { ok: true, data: { googleConfigured: true, googleConnected: true, googleDisabled: false, timeZone: "America/New_York" } };
+const CONTEXT: Reply<"calendar/context"> = { ok: true, data: { googleConfigured: true, googleConnected: true, googleDisabled: false, timeZone: "America/New_York", allCalendars: true } };
 
 // The worker. Each kind of request is answered by the function a test puts here.
 const worker = {
@@ -41,12 +41,22 @@ const worker = {
     data: { mode: "api", event: { id: "e1", timeZone: "America/New_York" }, closed: message.complete ? message.draft.tasks : [], failed: [], notAttempted: [] },
   }),
 };
+const event = (title: string): ImportEvent => ({ key: title, title, description: "", location: "", allDay: false, start: "2026-12-01T09:00", startZone: "UTC", end: "2026-12-01T10:00", endZone: "UTC", recurrence: [], free: false, when: "Tue, Dec 1", repeat: "", startsAt: 0 });
+const files = {
+  freeSlot: (): Reply<"calendar/freeSlot"> => ({ ok: false, error: { kind: "network", message: "offline" } }),
+  read: (): Reply<"ics/read"> => ({ ok: true, data: { events: ["A", "B", "C"].map(event), notes: [], calendars: [{ id: "me@x", name: "Mine", primary: true }, { id: "church", name: "Church", primary: false }] } }),
+  add: (message: Api["ics/add"]["req"]): Reply<"ics/add"> => ({ ok: true, data: { added: message.events.map((e) => `ttci${e.key}`), existed: 0, failed: [], stopped: null } }),
+};
 const sent: { type: string; [key: string]: unknown }[] = [];
 const sendMessage = async (message: { type: string }) => {
   sent.push(message);
   if (message.type === "tasks/list") return worker.list();
   if (message.type === "calendar/context") return worker.context();
   if (message.type === "event/create") return worker.create(message as unknown as Api["event/create"]["req"]);
+  if (message.type === "calendar/freeSlot") return files.freeSlot();
+  if (message.type === "ics/read") return files.read();
+  if (message.type === "ics/add") return files.add(message as unknown as Api["ics/add"]["req"]);
+  if (message.type === "ics/remove") return { ok: true, data: { removed: (message as unknown as Api["ics/remove"]["req"]).ids.length, failed: 0, reason: null } };
   if (message.type === "undo") return { ok: true, data: { reopened: [], failed: [], skippedRecurring: [], eventDeleted: true } };
   return { ok: true, data: null };
 };
@@ -273,6 +283,120 @@ describe("Schedule…", () => {
     slow.resolve(CONTEXT);
     await dropped;
     expect(popoverTasks()).toEqual(["Task t1"]);
+  });
+});
+
+describe("where Schedule… starts", () => {
+  const open = async () => {
+    await vi.waitFor(() => expect(one(".popover")).toBeNull()); // the one before has faded out
+    if (row("t1").getAttribute("aria-selected") !== "true") row("t1").click();
+    button("Schedule…").click();
+    await vi.waitFor(() => expect(one(".popover")).not.toBeNull());
+  };
+  const start = () => `${one<HTMLInputElement>('[aria-label="Start date"]')!.value} ${one<HTMLInputElement>('[aria-label="Start time"]')!.value}`;
+  const notes = () => [...ui.querySelectorAll(".popover .warn")].map((el) => el.textContent);
+  const initial = files.freeSlot;
+  afterEach(() => void (files.freeSlot = initial));
+
+  it("is the free slot the worker found for the tasks' length, and says so until it is changed", async () => {
+    files.freeSlot = () => ({ ok: true, data: { slot: { date: "2026-11-20", minutes: 9 * 60 + 15 }, complete: true } });
+    await open();
+    expect(sent.find((m) => m.type === "calendar/freeSlot")).toMatchObject({ minutes: 30 });
+    expect(start()).toBe("2026-11-20 09:15");
+    expect(notes()).toEqual([]);
+    expect(one(".popover .hint")!.textContent).toBe("30m · next free time");
+    const time = one<HTMLInputElement>('[aria-label="Start time"]')!;
+    time.value = "10:00";
+    time.dispatchEvent(new Event("change"));
+    expect(one(".popover .hint")!.textContent).toBe("30m");
+  });
+
+  it("warns when only some calendars were checked, when none could be, and when the week is full", async () => {
+    files.freeSlot = () => ({ ok: true, data: { slot: { date: "2026-11-20", minutes: 540 }, complete: false } });
+    await open();
+    expect(notes()).toEqual([expect.stringMatching(/^Not all of your calendars were checked/)]);
+    press(one(".popover")!, { key: "Escape" });
+    files.freeSlot = initial;
+    await open();
+    expect(notes()).toEqual([expect.stringMatching(/couldn't be checked for free time/)]);
+    press(one(".popover")!, { key: "Escape" });
+    files.freeSlot = () => ({ ok: true, data: { slot: null, complete: true } });
+    await open();
+    expect(notes()).toEqual([expect.stringMatching(/no gap this long in the next 7 days/)]);
+  });
+});
+
+describe("calendar files", () => {
+  /** A file drag over the page, as Chrome reports it: types while it hovers, names only on the drop. */
+  const drag = (type: "dragover" | "drop", ...items: { name: string; type: string }[]) => {
+    const dropped = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(dropped, {
+      dataTransfer: { items: items.map((i) => ({ kind: "file", type: i.type })), files: items.map((i) => new File(["x"], i.name, { type: i.type })), dropEffect: "none" },
+    });
+    document.body.dispatchEvent(dropped);
+    return dropped;
+  };
+  const calendarFile = { name: "trip.ics", type: "text/calendar" };
+  const dialog = () => one(".popover.import");
+  const openDialog = async () => {
+    drag("drop", calendarFile);
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+  };
+  beforeEach(() => {
+    if (dialog()) press(dialog()!, { key: "Escape" });
+  });
+
+  it("are taken from anywhere on the page, other files are left to Calendar", async () => {
+    expect(drag("dragover", { name: "a.png", type: "image/png" }).defaultPrevented).toBe(false);
+    expect(drag("drop", { name: "a.png", type: "image/png" }).defaultPrevented).toBe(false);
+    expect(one(".drop-veil")!.hidden).toBe(true);
+    expect(drag("dragover", calendarFile).defaultPrevented).toBe(true);
+    expect(one(".drop-veil")!.hidden).toBe(false);
+    await openDialog();
+    expect(one(".drop-veil")!.hidden).toBe(true);
+    expect(sent.find((m) => m.type === "ics/read")).toMatchObject({ files: [{ name: "trip.ics", text: "x" }] });
+  });
+
+  it("are listed first; Add all adds them to the chosen calendar, and Undo removes them", async () => {
+    await openDialog();
+    expect(count("ics/add")).toBe(0);
+    const calendar = dialog()!.querySelector("select")!;
+    calendar.value = "church";
+    button("Add all 3").click();
+    await vi.waitFor(() => expect(one(".toast-message")!.textContent).toBe("Added 3 events"));
+    expect(dialog()).toBeNull();
+    expect(sent.find((m) => m.type === "ics/add")).toMatchObject({ calendarId: "church" });
+    button("Undo").click();
+    await vi.waitFor(() => expect(sent.find((m) => m.type === "ics/remove")).toMatchObject({ ids: ["ttciA", "ttciB", "ttciC"], calendarId: "church" }));
+  });
+
+  it("leave out what is unticked", async () => {
+    await openDialog();
+    dialog()!.querySelectorAll<HTMLInputElement>("input")[1]!.click();
+    button("Add 2 events").click();
+    await vi.waitFor(() => expect(count("ics/add")).toBe(1));
+    expect((sent.find((m) => m.type === "ics/add")!.events as ImportEvent[]).map((e) => e.title)).toEqual(["A", "C"]);
+  });
+
+  it("keep the list open when nothing could be added", async () => {
+    const { add } = files;
+    files.add = () => ({ ok: false, error: { kind: "google-auth", message: "Not connected." } });
+    await openDialog();
+    button("Add all 3").click();
+    await vi.waitFor(() => expect(dialog()!.querySelector(".error")!.textContent).toBe("Not connected."));
+    expect(button("Add all 3").disabled).toBe(false);
+    files.add = add;
+  });
+
+  it("go over in batches, and stop with what was added when the rest can't be", async () => {
+    const { add, read } = files;
+    files.read = () => ({ ok: true, data: { events: Array.from({ length: 25 }, (_, i) => event(`E${i}`)), notes: [], calendars: [] } });
+    files.add = (message) => (count("ics/add") < 3 ? add(message) : { ok: true, data: { added: ["ttcilast"], existed: 0, failed: [], stopped: "Rate limit reached." } });
+    await openDialog();
+    button("Add all 25").click();
+    await vi.waitFor(() => expect(one(".toast.error .toast-message")?.textContent).toBe("Added 21 of 25 events"));
+    expect(count("ics/add")).toBe(3);
+    Object.assign(files, { add, read });
   });
 });
 

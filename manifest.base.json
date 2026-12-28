@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Todoist → Calendar",
-  "version": "0.1.0",
-  "description": "Drag Todoist tasks onto Google Calendar to turn them into one event. Unofficial; not affiliated with Todoist or Google.",
+  "version": "0.2.0",
+  "description": "Turn Todoist tasks into Google Calendar events from either app, and add calendar files by dropping them. Unofficial.",
   "minimum_chrome_version": "116",
   "author": "Kerollos Lowandy",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2shs6UHcWA4cSsK+ku10eRuG7DXE5gGAPptx/RxRo9avOvrlixDenExwepuLEcKnYaX2n6lBsr1DcFEJ++zvcjsym7FzM5F7cVqG5gv+tMQGBT6haMZR8tBBUSYqA+j5ICtcTjvBVLORLtM/dJmL440dGl8P9av+Vq5H66xy5+xgMV1cNZ7HuowN0JZlcGSxO86AadRqmaCsQ65aS4afeMGlbzOJnjTTua4fFA5rK4KPuEXJifrIfWNGGewquaYRyU1nhLHLHwJoL+K5WPumsGmnk2cHcvPpEw3BfxeC5I85TW/7ZQzSkpUf75J7ZFqvCRSnQPRbpYbeDK6RL2aIIwIDAQAB",
   "permissions": [
     "storage",
-    "identity"
+    "identity",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://calendar.google.com/*",
@@ -26,6 +27,18 @@
       ],
       "js": [
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://app.todoist.com/*"
+      ],
+      "js": [
+        "todoist.js"
+      ],
+      "css": [
+        "todoist.css"
       ],
       "run_at": "document_idle"
     },

@@ -37,6 +37,7 @@
     input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
     .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+    .check + .check { margin-top: 16px; }
     .check small { display: block; margin-top: 2px; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
@@ -105,8 +106,10 @@
       <p class="lede">Connect to create events in one step and check off their tasks. Without it, you save each event yourself on a prefilled page.</p>
       <div class="row">
         <button id="g-connect" class="primary" type="button">Connect Google Calendar</button>
+        <button id="g-calendars" class="primary" type="button" hidden>Allow all calendars</button>
         <button id="g-disconnect" type="button" hidden>Disconnect</button>
       </div>
+      <p id="g-calendars-note" class="status" hidden>Only your main calendar is checked for free time. Allow the list of your calendars to check them all, and to choose one when adding a calendar file.</p>
       <p id="g-status" class="status" role="status" aria-live="polite"></p>
 
       <details id="setup">
@@ -121,7 +124,7 @@
           <li>Go to <strong>APIs &amp; Services → Library</strong>, search for <strong>Google Calendar API</strong> and click <strong>Enable</strong>.</li>
           <li>Open <strong>Google Auth Platform</strong> (the OAuth consent screen) and click <strong>Get started</strong>. Enter an app name and your email, choose <strong>External</strong>, and finish.</li>
           <li>Under <strong>Audience</strong>, add your own Google account as a <strong>test user</strong>. Leave the app in <strong>Testing</strong>.</li>
-          <li>Under <strong>Data access</strong>, click <strong>Add or remove scopes</strong> and add <code>https://www.googleapis.com/auth/calendar.events</code>.</li>
+          <li>Under <strong>Data access</strong>, click <strong>Add or remove scopes</strong> and add <code>https://www.googleapis.com/auth/calendar.events</code> and <code>https://www.googleapis.com/auth/calendar.calendarlist.readonly</code>.</li>
           <li>Under <strong>Clients</strong>, click <strong>Create client</strong>. Choose application type <strong>Chrome Extension</strong> and paste this extension's ID, <span class="mono" id="ext-id-2"></span>, as the <strong>Item ID</strong>. Click <strong>Create</strong> and copy the <strong>Client ID</strong> (it ends in <code>.apps.googleusercontent.com</code>).</li>
           <li>In the extension's project folder, copy <code>.env.example</code> to <code>.env</code>, set <code>GOOGLE_CLIENT_ID=</code> to that value, and run <code>npm run build</code>.</li>
           <li>In <a href="chrome://extensions" id="ext-link">chrome://extensions</a>, click the reload icon on Todoist → Calendar, then come back here and click <strong>Connect Google Calendar</strong>.</li>
@@ -167,6 +170,19 @@
         <span>Add Todoist links to the event<small>Each task in the description gets a link back to Todoist.</small></span>
       </label>
       <p id="prefs-status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="page-h">
+      <div class="title"><h2 id="page-h">On Todoist</h2></div>
+      <label class="check">
+        <input id="todoistBar" type="checkbox">
+        <span>Schedule and Copy<small>Buttons above Todoist’s toolbar when you select tasks, plus a Priority button in it. Shortcut to copy: <span id="copy-keys">Ctrl+Shift+C</span>.</small></span>
+      </label>
+      <label class="check">
+        <input id="sortWithClaude" type="checkbox">
+        <span>Sort with Claude<small>A sidebar button on boards. It adds the sections Group 1, 2 and 3 and opens a sorting prompt in Claude.</small></span>
+      </label>
+      <p id="page-status" class="status" role="status" aria-live="polite"></p>
     </section>
 
     <section aria-labelledby="toplink-h">

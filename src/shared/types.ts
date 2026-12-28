@@ -56,6 +56,12 @@ export type FilterSpec =
   | { kind: "inbox" }
   | { kind: "all" };
 
+/** Tasks looked up by ID. `missing` counts the ones Todoist no longer lists as active. */
+export interface FoundTasks {
+  tasks: TodoistTask[];
+  missing: number;
+}
+
 /** Minimal task info carried from the panel into an event draft. */
 export interface TaskRef {
   id: string;
@@ -106,14 +112,22 @@ export interface CloseFailure {
   reason: string;
 }
 
-export interface CreateResult {
-  mode: "api" | "template";
-  /** Present when mode === "api". */
-  event?: { id: string; htmlLink?: string; timeZone: string };
+/** What happened to each of the tasks that were to be completed. */
+export interface CloseOutcome {
   closed: TaskRef[];
   failed: CloseFailure[];
   /** Tasks never attempted because a hard stop (rate limit, auth, offline) happened first. */
   notAttempted: TaskRef[];
+}
+
+export interface CompleteResult extends CloseOutcome {
+  missing: number;
+}
+
+export interface CreateResult extends CloseOutcome {
+  mode: "api" | "template";
+  /** Present when mode === "api". */
+  event?: { id: string; htmlLink?: string; timeZone: string };
 }
 
 export interface UndoRequest {
@@ -136,4 +150,67 @@ export interface CalendarContext {
   googleConnected: boolean;
   googleDisabled: boolean;
   timeZone: string | null;
+  /** Whether we may see the calendar list, and so check every calendar for free time. */
+  allCalendars: boolean;
+}
+
+/** Where Schedule… should start. */
+export interface FreeSlot {
+  /** On the calendar's clock; null when the next week has no gap that long. */
+  slot: { date: string; minutes: number } | null;
+  /** False when only some of the calendars could be looked at. */
+  complete: boolean;
+}
+
+/** One event read from a calendar file, ready to be shown and added. */
+export interface ImportEvent {
+  /** The same for the same event of the same file, so adding it twice can be noticed. */
+  key: string;
+  title: string;
+  description: string;
+  location: string;
+  allDay: boolean;
+  /** Wall times ("YYYY-MM-DDTHH:MM") in their own IANA zones, or dates when all-day; `end` is exclusive. */
+  start: string;
+  startZone: string;
+  end: string;
+  endZone: string;
+  /** RRULE, RDATE and EXDATE lines. */
+  recurrence: string[];
+  /** Marked as not taking up time. */
+  free: boolean;
+  /** Labels for the list. */
+  when: string;
+  repeat: string;
+  /** Start as an instant (ms), to sort by. */
+  startsAt: number;
+}
+
+export interface WritableCalendar {
+  id: string;
+  name: string;
+  primary: boolean;
+}
+
+export interface FilesRead {
+  events: ImportEvent[];
+  notes: { file: string; text: string }[];
+  /** Where the events can go, main calendar first; empty when we may not see the list. */
+  calendars: WritableCalendar[];
+}
+
+export interface AddResult {
+  /** IDs of the events this call created. Undo deletes these and nothing else. */
+  added: string[];
+  /** Events that were already there from an earlier import. */
+  existed: number;
+  failed: { title: string; reason: string }[];
+  /** Set when the rest would fail too (rate limit, sign-in, offline): nothing after it was tried. */
+  stopped: string | null;
+}
+
+export interface RemoveResult {
+  removed: number;
+  failed: number;
+  reason: string | null;
 }

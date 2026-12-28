@@ -16,6 +16,7 @@ const accessLevels: string[] = [];
 const setAccessLevel = async (options: { accessLevel: string }) => void accessLevels.push(options.accessLevel);
 const removeSession = vi.fn(async (_key: string) => {});
 const openOptionsPage = vi.fn(async () => {});
+const createTab = vi.fn(async (_options: { url: string }) => ({}));
 const addListener = () => ({ addListener: vi.fn() });
 vi.stubGlobal("__TTC_DEV__", false);
 vi.stubGlobal("chrome", {
@@ -27,6 +28,7 @@ vi.stubGlobal("chrome", {
     onStartup: addListener(),
     openOptionsPage,
   },
+  tabs: { create: createTab },
   action: { onClicked: addListener() },
   storage: {
     local: { setAccessLevel, get: async () => ({}) },
@@ -82,7 +84,7 @@ describe("the worker's callers", () => {
   it("ignores everyone else", async () => {
     const strangers: Sender[] = [
       { id: "someotherextensionidsomeotherext", url: "https://calendar.google.com/calendar/u/0/r", tab: {} }, // another extension
-      { id: ID, url: "https://app.todoist.com/app/today", tab: {} }, // our top-link script's page: it has no business asking
+      { id: ID, url: "https://app.todoist.com.evil.example/app/today", tab: {} },
       { id: ID, url: "https://calendar.google.com.evil.example/", tab: {} },
       { id: ID, url: "https://calendar.google.com/calendar/u/0/r" }, // claims Calendar, but is not a tab
       { id: ID, url: "not a url", tab: {} },
@@ -90,6 +92,26 @@ describe("the worker's callers", () => {
     ];
     for (const sender of strangers) await expect(ask({ type: "options/open" }, sender)).resolves.toBeNull();
     expect(openOptionsPage).not.toHaveBeenCalled();
+  });
+
+  it("answers the script on Todoist only for what its buttons need", async () => {
+    const todoistTab: Sender = { id: ID, url: "https://app.todoist.com/app/inbox", tab: {} };
+    await expect(ask({ type: "options/open" }, todoistTab)).resolves.toEqual({ ok: true, data: null });
+    for (const type of ["tasks/list", "google/connect", "google/disconnect", "ics/add", "ics/remove", "todoist/test", "dev/reload"]) {
+      await expect(ask({ type }, todoistTab)).resolves.toBeNull();
+    }
+  });
+
+  it("opens Claude with the prompt for a board, and for nothing else", async () => {
+    const todoistTab: Sender = { id: ID, url: "https://app.todoist.com/app/inbox", tab: {} };
+    await expect(ask({ type: "claude/open", projectUrl: "https://app.todoist.com/app/project/home-6X7?x=1" }, todoistTab)).resolves.toEqual({ ok: true, data: null });
+    const { url } = createTab.mock.calls[0]![0];
+    expect(url).toMatch(/^https:\/\/claude\.ai\/new\?q=/);
+    expect(new URL(url).searchParams.get("q")).toContain("Todoist project: https://app.todoist.com/app/project/home-6X7\n");
+    for (const projectUrl of ["https://evil.example/app/inbox", "https://app.todoist.com/app/today", "nonsense", undefined]) {
+      await expect(ask({ type: "claude/open", projectUrl }, todoistTab)).resolves.toMatchObject({ ok: false, error: { kind: "bad-request" } });
+    }
+    expect(createTab).toHaveBeenCalledTimes(1);
   });
 
   it("ignores messages that are not requests, and refuses the dev-only one in a normal build", async () => {

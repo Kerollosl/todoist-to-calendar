@@ -2,12 +2,19 @@
 // "Chrome Extension", client ID baked into manifest.oauth2 at build time).
 // Runs only in the service worker. Tokens are never logged.
 import type { CalendarEventBody } from "../core/draft";
+import type { Busy } from "../core/freeSlot";
+import type { ImportBody } from "../core/ics";
 import { isValidZone } from "../core/time";
 import { GOOGLE_DISABLED_KEY } from "../shared/settings";
+import type { WritableCalendar } from "../shared/types";
 import { ApiError, isOffline } from "./errors";
 
 const BASE = "https://www.googleapis.com/calendar/v3";
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+/** Only to know which calendars there are. Everything but the free-time check and the import's calendar menu works without it. */
+export const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+const EVENTS_ONLY: readonly string[] = [CALENDAR_SCOPE];
+export const ALL_SCOPES: readonly string[] = [CALENDAR_SCOPE, CALENDAR_LIST_SCOPE];
 const ZONE_CACHE_KEY = "calendarZone";
 const ZONE_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -27,7 +34,7 @@ export async function setDisabled(disabled: boolean): Promise<void> {
   else await chrome.storage.local.remove(GOOGLE_DISABLED_KEY);
 }
 
-export async function getToken(interactive: boolean): Promise<string> {
+export async function getToken(interactive: boolean, scopes = EVENTS_ONLY): Promise<string> {
   if (!isConfigured()) {
     throw new ApiError({
       kind: "google-not-configured",
@@ -38,7 +45,7 @@ export async function getToken(interactive: boolean): Promise<string> {
   let token: string | undefined;
   let reason = "";
   try {
-    token = (await chrome.identity.getAuthToken({ interactive, scopes: [CALENDAR_SCOPE] })).token;
+    token = (await chrome.identity.getAuthToken({ interactive, scopes: [...scopes] })).token;
   } catch (error) {
     // Chrome's own explanation, e.g. "The user did not approve access." or "bad client id". Never contains a token.
     reason = (error instanceof Error ? error.message : String(error)).slice(0, 240);
@@ -51,14 +58,14 @@ export async function getToken(interactive: boolean): Promise<string> {
 }
 
 /** Run `fn` with a token; on a 401, drop the cached token and try once more with a fresh one. */
-export async function withToken<T>(interactive: boolean, fn: (token: string) => Promise<T>): Promise<T> {
-  const token = await getToken(interactive);
+export async function withToken<T>(interactive: boolean, fn: (token: string) => Promise<T>, scopes = EVENTS_ONLY): Promise<T> {
+  const token = await getToken(interactive, scopes);
   try {
     return await fn(token);
   } catch (error) {
     if (!(error instanceof TokenRejected)) throw error;
     await chrome.identity.removeCachedAuthToken({ token });
-    const fresh = await getToken(false);
+    const fresh = await getToken(false, scopes);
     try {
       return await fn(fresh);
     } catch (again) {
@@ -135,16 +142,81 @@ export async function calendarTimeZone(token: string): Promise<string> {
   return zone;
 }
 
+const calendarPath = (id: string) => `/calendars/${encodeURIComponent(id)}`;
+
+async function getPages<T>(token: string, path: string, params: Record<string, string>): Promise<T[]> {
+  const out: T[] = [];
+  let pageToken = "";
+  do {
+    const query = new URLSearchParams({ ...params, ...(pageToken ? { pageToken } : {}) });
+    let res: Response;
+    try {
+      res = await gfetch(token, `${path}?${query}`);
+    } catch {
+      throw new ApiError({ kind: isOffline() ? "offline" : "network", service: "google", message: "Couldn't reach Google Calendar." });
+    }
+    if (res.status === 401) throw new TokenRejected();
+    if (!res.ok) throw await definiteError(res, "");
+    const page = (await res.json()) as { items?: T[]; nextPageToken?: string };
+    out.push(...(page.items ?? []));
+    pageToken = page.nextPageToken ?? "";
+  } while (pageToken);
+  return out;
+}
+
+/** The calendars the user can add events to, main one first. `shown`: ticked in Calendar's own list. Needs CALENDAR_LIST_SCOPE. */
+export async function writableCalendars(token: string): Promise<(WritableCalendar & { shown: boolean })[]> {
+  type Entry = { id: string; summary?: string; summaryOverride?: string; primary?: boolean; selected?: boolean };
+  const entries = await getPages<Entry>(token, "/users/me/calendarList", {
+    minAccessRole: "writer",
+    maxResults: "250",
+    fields: "items(id,summary,summaryOverride,primary,selected),nextPageToken",
+  });
+  return entries
+    .map((c) => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, primary: c.primary === true, shown: c.selected === true }))
+    .sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name));
+}
+
+/**
+ * When this calendar is busy between two instants. All-day events don't count
+ * (they are mostly notes about a day), nor do events shown as free, declined
+ * invitations and working locations.
+ */
+export async function busyTimes(token: string, calendarId: string, from: number, to: number): Promise<Busy[]> {
+  type Entry = {
+    start?: { dateTime?: string };
+    end?: { dateTime?: string };
+    transparency?: string;
+    eventType?: string;
+    attendees?: { self?: boolean; responseStatus?: string }[];
+  };
+  const events = await getPages<Entry>(token, `${calendarPath(calendarId)}/events`, {
+    singleEvents: "true",
+    timeMin: new Date(from).toISOString(),
+    timeMax: new Date(to).toISOString(),
+    maxResults: "2500",
+    maxAttendees: "1", // just the user
+    fields: "items(start/dateTime,end/dateTime,transparency,eventType,attendees(self,responseStatus)),nextPageToken",
+  });
+  return events.flatMap((e) => {
+    if (!e.start?.dateTime || !e.end?.dateTime || e.transparency === "transparent" || e.eventType === "workingLocation") return [];
+    if (e.attendees?.some((a) => a.self && a.responseStatus === "declined")) return [];
+    return [{ start: Date.parse(e.start.dateTime), end: Date.parse(e.end.dateTime) }];
+  });
+}
+
 export interface CreatedEvent {
   id: string;
   htmlLink?: string;
+  /** Google never said it created this one; it was looked up afterwards, so it may be older than the request. */
+  lookedUp?: boolean;
 }
 
 /** events.get: the event, null when it doesn't exist, or throws if we can't tell. */
-async function findEvent(token: string, id: string): Promise<CreatedEvent | null> {
+async function findEvent(token: string, id: string, calendarId: string): Promise<CreatedEvent | null> {
   let res: Response;
   try {
-    res = await gfetch(token, `/calendars/primary/events/${encodeURIComponent(id)}?fields=id,status,htmlLink`);
+    res = await gfetch(token, `${calendarPath(calendarId)}/events/${encodeURIComponent(id)}?fields=id,status,htmlLink`);
   } catch {
     throw new Error("unreachable");
   }
@@ -161,10 +233,10 @@ async function findEvent(token: string, id: string): Promise<CreatedEvent | null
  * "uncertain" so the caller completes no tasks and tells the user to check
  * their calendar.
  */
-export async function insertEvent(token: string, body: CalendarEventBody): Promise<CreatedEvent> {
+export async function insertEvent(token: string, body: CalendarEventBody | ImportBody, calendarId = "primary"): Promise<CreatedEvent> {
   let res: Response | null = null;
   try {
-    res = await gfetch(token, "/calendars/primary/events?fields=id,htmlLink", { method: "POST", body: JSON.stringify(body) });
+    res = await gfetch(token, `${calendarPath(calendarId)}/events?fields=id,htmlLink`, { method: "POST", body: JSON.stringify(body) });
   } catch {
     res = null; // ambiguous: the request may or may not have reached Google
   }
@@ -191,20 +263,20 @@ export async function insertEvent(token: string, body: CalendarEventBody): Promi
   });
   let existing: CreatedEvent | null;
   try {
-    existing = await findEvent(token, body.id);
+    existing = await findEvent(token, body.id, calendarId);
   } catch {
     throw uncertain;
   }
-  if (existing) return existing;
+  if (existing) return { ...existing, lookedUp: true };
   if (accepted) throw uncertain; // a 2xx, yet no such event: we can't tell either way
   if (!res) throw networkError();
   throw await definiteError(res, "Nothing was created.");
 }
 
-export async function deleteEvent(token: string, id: string): Promise<void> {
+export async function deleteEvent(token: string, id: string, calendarId = "primary"): Promise<void> {
   let res: Response;
   try {
-    res = await gfetch(token, `/calendars/primary/events/${encodeURIComponent(id)}`, { method: "DELETE" });
+    res = await gfetch(token, `${calendarPath(calendarId)}/events/${encodeURIComponent(id)}`, { method: "DELETE" });
   } catch {
     throw new ApiError({ kind: "network", service: "google", message: "Couldn't reach Google Calendar to delete the event." });
   }

@@ -56,7 +56,7 @@ describe("insertEvent", () => {
   it("looks the event up when a 2xx answer can't be read, instead of failing into a retry", async () => {
     fetchMock.mockResolvedValueOnce(new Response("<html>cut off", { status: 200 }));
     fetchMock.mockResolvedValueOnce(json({ id: body.id, status: "confirmed", htmlLink: "https://www.google.com/calendar/event?eid=y" }));
-    await expect(insertEvent("tok", body)).resolves.toEqual({ id: body.id, htmlLink: "https://www.google.com/calendar/event?eid=y" });
+    await expect(insertEvent("tok", body)).resolves.toEqual({ id: body.id, htmlLink: "https://www.google.com/calendar/event?eid=y", lookedUp: true });
     expect(calls()).toEqual(["POST /calendars/primary/events?fields=id,htmlLink", `GET /calendars/primary/events/${body.id}?fields=id,status,htmlLink`]);
   });
 
@@ -92,7 +92,7 @@ describe("insertEvent", () => {
       fetchMock.mockReset();
       fetchMock.mockImplementationOnce(first);
       fetchMock.mockResolvedValueOnce(found.clone());
-      await expect(insertEvent("tok", body)).resolves.toEqual({ id: body.id, htmlLink: "https://www.google.com/calendar/event?eid=w" });
+      await expect(insertEvent("tok", body)).resolves.toEqual({ id: body.id, htmlLink: "https://www.google.com/calendar/event?eid=w", lookedUp: true });
       expect(calls()).toEqual([POST, GET]);
     }
   });

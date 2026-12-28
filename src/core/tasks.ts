@@ -1,5 +1,9 @@
 // Task presentation helpers: titles, durations, grouping, due labels. Pure.
-import type { TodoistDue, TodoistProject, TodoistTask } from "../shared/types";
+import type { TaskRef, TodoistDue, TodoistProject, TodoistTask } from "../shared/types";
+
+export function taskRef(task: TodoistTask): TaskRef {
+  return { id: task.id, content: task.content, description: task.description, isRecurring: Boolean(task.due?.is_recurring) };
+}
 
 /** The v1 API has no `url` field, so build the web-app link from the ID. */
 export function taskUrl(id: string): string {

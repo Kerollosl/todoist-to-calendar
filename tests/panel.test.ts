@@ -45,7 +45,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn() }
 
 const { Panel } = await import("../src/content/panel");
 
-const hooks = () => ({ onOpenChange: vi.fn<(open: boolean, hadFocus: boolean) => void>(), onSchedule: vi.fn<(tasks: TodoistTask[], anchor: DOMRect) => void>() });
+const hooks = () => ({ onOpenChange: vi.fn<(open: boolean, hadFocus: boolean) => void>(), onSchedule: vi.fn<(tasks: TodoistTask[], anchor: DOMRect) => void>(), onImport: vi.fn<() => void>() });
 
 async function openPanel(initial: ListData) {
   ok(initial);

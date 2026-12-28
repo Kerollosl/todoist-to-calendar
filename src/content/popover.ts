@@ -4,10 +4,8 @@ import { convertTimes, descriptionLines, validateDraft, withEndTime } from "../c
 import { formatDuration, plainTitle } from "../core/tasks";
 import { addDays, addMinutes, wallDiffMinutes } from "../core/time";
 import type { EventDraft, TaskRef } from "../shared/types";
+import { fadeIn, fadeOut, handleDialogKey } from "./dialog";
 import { h, icon } from "./dom";
-
-const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export type SubmitOutcome = { ok: true } | { ok: false; message: string; retryable: boolean };
 
@@ -16,6 +14,8 @@ export interface PopoverRequest {
   y: number;
   title: string;
   times: Pick<EventDraft, "allDay" | "start" | "end">;
+  /** A few words beside the duration, until the times are changed. */
+  hint?: string;
   tasks: TaskRef[];
   defaultDuration: number;
   includeLinks: boolean;
@@ -48,6 +48,7 @@ export class ConfirmPopover {
     this.close();
     this.onClose = onClose;
     let times = { ...req.times };
+    let hint = req.hint ?? "";
 
     const titleInput = h("input", {
       class: "title-input",
@@ -92,10 +93,11 @@ export class ConfirmPopover {
         put(startTime, times.start.slice(11, 16));
         put(endTime, times.end.slice(11, 16));
         const minutes = wallDiffMinutes(times.start, times.end);
-        durationHint.textContent = minutes > 0 ? formatDuration(minutes) : "";
+        durationHint.textContent = [minutes > 0 ? formatDuration(minutes) : "", hint].filter(Boolean).join(" · ");
       }
     };
 
+    for (const input of [allDayInput, startDate, startTime]) input.addEventListener("change", () => (hint = ""));
     allDayInput.addEventListener("change", () => {
       times = convertTimes(times, allDayInput.checked, req.defaultDuration);
       syncInputs();
@@ -249,13 +251,7 @@ h("span", {}, `${names} ${recurring.length === 1 ? "repeats. Checking it off mov
     this.backdrop.hidden = false;
     this.el.append(card);
     this.position(card, req.x, req.y);
-    // Grow out of the drop point (origin-aware), quick ease-out.
-    card.animate(
-      reducedMotion()
-        ? [{ opacity: 0 }, { opacity: 1 }]
-        : [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }],
-      { duration: 180, easing: EASE_OUT },
-    );
+    fadeIn(card); // grows out of the drop point (see position)
     // On a phone, focusing a text field raises the keyboard over the sheet: leave that to a tap.
     if (matchMedia("(pointer: coarse)").matches) card.focus({ preventScroll: true });
     else {
@@ -266,11 +262,7 @@ h("span", {}, `${names} ${recurring.length === 1 ? "repeats. Checking it off mov
 
   close(): void {
     if (!this.card) return;
-    const card = this.card;
-    // Exit faster than enter; remove only after the fade.
-    const exit = card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion() ? 0 : 120, easing: EASE_OUT, fill: "forwards" });
-    card.style.pointerEvents = "none";
-    exit.finished.then(() => card.remove(), () => card.remove());
+    fadeOut(this.card);
     this.card = null;
     this.busy = false;
     this.backdrop.hidden = true;
@@ -279,29 +271,11 @@ h("span", {}, `${names} ${recurring.length === 1 ? "repeats. Checking it off mov
     done?.();
   }
 
-  /** Esc cancels; Tab stays inside the dialog; a held-down Enter does nothing. */
   handleKey(event: KeyboardEvent): boolean {
     if (!this.card) return false;
-    // A key held down keeps repeating. The Enter that opened this dialog (on
-    // "Schedule…", or ⌘/Ctrl+Enter in the list) would otherwise arrive here again
-    // and create the event before anyone has seen it. Only a fresh press may
-    // submit: swallowing the repeat also stops the field's or button's own
-    // submission, with or without a modifier.
-    if (event.key === "Enter" && event.repeat) return true;
-    if (event.key === "Escape") {
+    return handleDialogKey(event, this.card, () => {
       if (!this.busy) this.close();
-      return true;
-    }
-    if (event.key === "Tab") {
-      const focusables = [...this.card.querySelectorAll<HTMLElement>("input, button")].filter((el) => !el.closest("[hidden]") && !(el as HTMLButtonElement).disabled);
-      if (focusables.length === 0) return true;
-      const root = this.card.getRootNode() as ShadowRoot;
-      const index = focusables.indexOf(root.activeElement as HTMLElement);
-      const next = event.shiftKey ? (index <= 0 ? focusables.length - 1 : index - 1) : index === focusables.length - 1 ? 0 : index + 1;
-      focusables[next]?.focus();
-      return true;
-    }
-    return false;
+    });
   }
 
   /** Beside the drop point, flipped and clamped to stay on screen. (In a narrow window the CSS makes it a bottom sheet instead.) */

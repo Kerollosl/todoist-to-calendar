@@ -1,8 +1,9 @@
 // Confirm → create the event → (optionally) complete tasks → undo.
 import { buildDescription, buildEventBody, newEventId, validateDraft } from "../core/draft";
+import { taskRef } from "../core/tasks";
 import { buildTemplateUrl } from "../core/templateUrl";
 import { getSettings } from "../shared/settings";
-import type { CalendarContext, CloseFailure, CreateResult, EventDraft, TaskRef, UndoRequest, UndoResult } from "../shared/types";
+import type { CalendarContext, CloseFailure, CloseOutcome, CompleteResult, CreateResult, EventDraft, FoundTasks, TaskRef, UndoRequest, UndoResult } from "../shared/types";
 import { ApiError, toErrorInfo } from "./errors";
 import * as gcal from "./gcal";
 import * as todoist from "./todoist";
@@ -19,7 +20,7 @@ function failureReason(error: unknown): { reason: string; hardStop: boolean } {
 }
 
 /** Complete tasks one by one. Nothing is retried; every failure is reported by name. */
-async function closeAll(tasks: readonly TaskRef[]): Promise<Pick<CreateResult, "closed" | "failed" | "notAttempted">> {
+async function closeAll(tasks: readonly TaskRef[]): Promise<CloseOutcome> {
   const closed: TaskRef[] = [];
   const failed: CloseFailure[] = [];
   const notAttempted: TaskRef[] = [];
@@ -37,6 +38,25 @@ async function closeAll(tasks: readonly TaskRef[]): Promise<Pick<CreateResult, "
     }
   }
   return { closed, failed, notAttempted };
+}
+
+function assertIds(ids: unknown): asserts ids is string[] {
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && /^[\w-]{1,64}$/.test(id))) {
+    throw new ApiError({ kind: "bad-request", message: "Invalid task request." });
+  }
+}
+
+export async function findTasks(ids: unknown): Promise<FoundTasks> {
+  assertIds(ids);
+  const unique = [...new Set(ids)];
+  const tasks = await todoist.getTasks(unique);
+  return { tasks, missing: unique.length - tasks.length };
+}
+
+/** Complete tasks by ID. They are looked up first: undo has to know which ones repeat. */
+export async function completeTasks(ids: unknown): Promise<CompleteResult> {
+  const { tasks, missing } = await findTasks(ids);
+  return { ...(await closeAll(tasks.map(taskRef))), missing };
 }
 
 /** Draft IDs already submitted, so a repeated message can't create a second event. */
@@ -60,18 +80,19 @@ function assertDraft(draft: EventDraft): void {
 export async function calendarContext(): Promise<CalendarContext> {
   const googleConfigured = gcal.isConfigured();
   const googleDisabled = await gcal.isDisabled();
-  if (!googleConfigured || googleDisabled) return { googleConfigured, googleDisabled, googleConnected: false, timeZone: null };
+  if (!googleConfigured || googleDisabled) return { googleConfigured, googleDisabled, googleConnected: false, timeZone: null, allCalendars: false };
+  const allCalendars = await gcal.getToken(false, gcal.ALL_SCOPES).then(() => true, () => false);
   try {
     const timeZone = await gcal.withToken(false, (token) => gcal.calendarTimeZone(token));
-    return { googleConfigured, googleDisabled, googleConnected: true, timeZone };
+    return { googleConfigured, googleDisabled, googleConnected: true, timeZone, allCalendars };
   } catch (error) {
     const connected = !(error instanceof ApiError && (error.info.kind === "google-auth" || error.info.kind === "google-not-configured"));
-    return { googleConfigured, googleDisabled, googleConnected: connected, timeZone: null };
+    return { googleConfigured, googleDisabled, googleConnected: connected, timeZone: null, allCalendars };
   }
 }
 
 export async function connectGoogle(): Promise<CalendarContext> {
-  await gcal.getToken(true);
+  await gcal.getToken(true, gcal.ALL_SCOPES);
   await gcal.setDisabled(false);
   return calendarContext();
 }

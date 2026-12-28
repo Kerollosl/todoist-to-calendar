@@ -1,6 +1,6 @@
 // The in-page Todoist panel.
 //
-//   header   logo + view switcher ("Inbox ▾") · refresh · close
+//   header   logo + view switcher ("Inbox ▾") · add from file · refresh · close
 //   search   pill field
 //   tabs     No section 5 · Group 1 3 · Group 2 5 …   (project views with sections)
 //   track    horizontal scroll-snap pages, one per section; each page scrolls vertically
@@ -98,6 +98,8 @@ export class Panel {
       onOpenChange: (open: boolean, hadFocus: boolean) => void;
       /** Schedule these tasks without a drag; `anchor` is where on screen the request came from. */
       onSchedule: (tasks: TodoistTask[], anchor: DOMRect) => void;
+      /** Add events from a calendar file. */
+      onImport: () => void;
     },
   ) {
     this.switcherIcon = h("span", { class: "switcher-icon", "aria-hidden": "true" }, icon("inbox"));
@@ -111,6 +113,7 @@ export class Panel {
     );
     this.menu = h("div", { class: "menu", role: "listbox", "aria-label": "Projects and views", hidden: true });
     this.refreshBtn = h("button", { class: "icon-btn", type: "button", title: "Refresh", "aria-label": "Refresh tasks" }, icon("refresh"));
+    const importBtn = h("button", { class: "icon-btn", type: "button", title: "Add events from a calendar file (.ics)", "aria-label": "Add events from a calendar file" }, icon("importFile"));
     const closeBtn = h("button", { class: "icon-btn", type: "button", title: "Close", "aria-label": "Close Todoist panel" }, icon("close"));
     this.searchInput = h("input", { type: "search", placeholder: "Search tasks", "aria-label": "Search tasks", autocomplete: "off", spellcheck: "false" });
     this.tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Sections", hidden: true });
@@ -122,7 +125,7 @@ export class Panel {
     const modKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
     this.scheduleBtn = h(
       "button",
-      { class: "btn primary", type: "button", hidden: true, title: `Schedule at the next quarter hour (${modKey}Enter)`, "aria-keyshortcuts": "Control+Enter Meta+Enter" },
+      { class: "btn primary", type: "button", hidden: true, title: `Schedule at your next free time (${modKey}Enter)`, "aria-keyshortcuts": "Control+Enter Meta+Enter" },
       "Schedule…",
     );
     this.live = h("div", { class: "sr-only", "aria-live": "polite" });
@@ -130,7 +133,7 @@ export class Panel {
     this.el = h(
       "aside",
       { class: "panel", "aria-label": "Todoist tasks", hidden: true },
-      h("div", { class: "head" }, this.switcher, h("span", { class: "spacer" }), this.refreshBtn, closeBtn),
+      h("div", { class: "head" }, this.switcher, h("span", { class: "spacer" }), importBtn, this.refreshBtn, closeBtn),
       this.menu,
       h("div", { class: "search" }, icon("search"), this.searchInput),
       this.tabs,
@@ -141,6 +144,7 @@ export class Panel {
     );
 
     closeBtn.addEventListener("click", () => this.close());
+    importBtn.addEventListener("click", () => this.hooks.onImport());
     this.refreshBtn.addEventListener("click", () => void this.refresh());
     this.clearBtn.addEventListener("click", () => this.dispatch({ type: "clear" }));
     this.scheduleBtn.addEventListener("click", () => this.schedule());
