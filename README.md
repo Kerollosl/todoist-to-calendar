@@ -2,23 +2,24 @@
 
 A Chrome extension (Manifest V3) that lets you drag Todoist tasks onto Google Calendar and turn them into **one** calendar event. You can then check the tasks off in Todoist, with Undo.
 
-- A Todoist button in Calendar's right-hand rail (next to Keep, Tasks and Contacts) opens a 320px side panel. The panel docks beside the rail like Calendar's own Tasks panel, and the grid narrows rather than being covered. If the rail is hidden, a floating tab on the right edge opens a floating panel instead. In a narrow window (under 720px) the panel and the event dialog are sheets along the bottom edge.
+- A Todoist button in Calendar's right-hand rail (next to Keep, Tasks and Contacts) opens a 320px side panel. The panel docks beside the rail like Calendar's own Tasks panel, and the grid narrows rather than being covered. If the rail is hidden, a floating tab on the right edge opens a floating panel instead. In a narrow window (under 720px) the panel and the event dialog are sheets along the bottom edge: tap to select, swipe to change section, and use **Schedule…** instead of dragging.
 - The panel opens on your **Inbox**, with one page per Todoist section, like board columns:
   - Swipe left and right, click a section tab, or press ← →.
   - The "Inbox ▾" switcher picks any project (also paged by section) or Today & overdue, Today, Overdue, Upcoming, All tasks, or your own Todoist filter.
   - Search across every section: titles, descriptions, project names and labels (`@errand`).
   - Each row has an **Open in Todoist** link (shown on hover, or press O for the task under the keyboard cursor).
-  - Set **Default view** to *Last used* in the options to reopen the panel where you left it.
+  - Set **Open the panel on** to *Last used* in the options to reopen the panel where you left it.
   - Each row has a selection box in the task's priority color, a description preview, a colored due date, the duration, a recurring icon, and nested subtasks.
 - Multi-select, across sections:
   - Click toggles a task, shift-click selects a range, and cmd/ctrl-click adds one.
   - Keyboard: ↑/↓ moves, ←/→ changes section, Space toggles, shift+↑/↓ extends the range, ⌘/Ctrl+A selects all on the page, Esc clears.
+  - The footer shows how many tasks are selected and their total time.
 - Dragging any selected task drags the whole selection. A ghost event shows where the event will land:
   - Day and week views snap to 15 minutes.
   - The header band above the grid creates an all-day event.
   - Month view creates all-day events.
 - No drag needed: **Schedule…** (or ⌘/Ctrl+Enter in the list) opens the same popover for the selection, or for the task under the keyboard cursor, starting at the next quarter hour.
-- A confirmation popover lets you edit the title (default "Todoist"), the date and the times, and shows the numbered task list. It warns about recurring tasks. Then choose **Create & check off tasks** or **Create event only**.
+- A confirmation popover lets you edit the title (default "Todoist"), the date and the times, and shows the numbered task list. The event is as long as the tasks' Todoist durations added up, or the default length if none has one. The end date shows only for all-day events and events that run past midnight. The popover warns about recurring tasks. Then choose **Create & check off tasks** or **Create event only**.
 - The event description is plain text, one numbered task per line, with optional Todoist links. Each line of a task's own Todoist description follows as an indented bullet:
   ```
   1. Task title
@@ -38,6 +39,19 @@ Unofficial. Not affiliated with Todoist (Doist) or Google.
 - **Undo** (also ⌘/Ctrl+Z while the panel has the focus) reopens the completed tasks and deletes the event. **Reopen tasks only** keeps the event. Recurring tasks can't be un-advanced: completing one moves it to its next date, and the toast says so.
 - **Without Google access**, a drop opens a prefilled `calendar.google.com/calendar/render?action=TEMPLATE` page instead, and tasks are never checked off, because the event isn't real until you save it. The whole description travels in that link, so a very long task list is cut to fit: whole lines are kept from the top, and the last line says how many were left out.
 - **Time zones:** times are sent as RFC 3339 with an explicit offset plus a `timeZone` field. The zone is your primary calendar's own zone, read from the Calendar API, not hardcoded. If the grid's GMT label disagrees with that zone, the popover says so.
+
+## Options
+
+Click the extension's toolbar icon to open them.
+
+| Section | What you can set |
+| --- | --- |
+| **Todoist** | Save, test or remove your API token |
+| **Google Calendar** | Connect or disconnect. **Setup and details** holds the OAuth steps, the calendar's time zone and the extension ID |
+| **Panel and events** | The view the panel opens on, your own Todoist filter, the default event title and length (30 minutes), and Todoist links in the event |
+| **Top bar link** | The URL and text of the optional link |
+
+Panel, event and link settings save as you type.
 
 ## Build and load
 
