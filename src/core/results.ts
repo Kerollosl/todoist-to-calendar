@@ -1,5 +1,5 @@
 // Human summaries of create/undo outcomes for the toast and the popover. Pure.
-import type { CreateResult, ErrorInfo, TaskRef, UndoResult } from "../shared/types";
+import type { AddResult, CloseOutcome, CompleteResult, CreateResult, ErrorInfo, TaskRef, UndoResult } from "../shared/types";
 import { plainTitle } from "./tasks";
 
 export interface Summary {
@@ -21,6 +21,18 @@ export function describeCreate(result: CreateResult, tasks: readonly TaskRef[], 
   }
   if (!complete) return { tone: "success", message: "Event created", details: [] };
 
+  const { problems, details } = closeDetails(result);
+  const closed = result.closed.length;
+  return {
+    tone: problems ? "error" : "success",
+    message: problems
+      ? `Event created · ${closed} of ${plural(tasks.length, "task")} checked off`
+      : `Event created · ${plural(closed, "task")} checked off`,
+    details,
+  };
+}
+
+function closeDetails(result: CloseOutcome): { problems: boolean; details: string[] } {
   const details: string[] = [];
   for (const failure of result.failed) details.push(`Couldn't check off ${quote(failure.task)}: ${failure.reason}`);
   if (result.notAttempted.length) {
@@ -30,12 +42,32 @@ export function describeCreate(result: CreateResult, tasks: readonly TaskRef[], 
   for (const task of result.closed.filter((t) => t.isRecurring)) {
     details.push(`${quote(task)} is recurring, so it moved to its next date instead of being finished.`);
   }
+  return { problems, details };
+}
+
+/** Tasks completed without an event. */
+export function describeComplete(result: CompleteResult): Summary {
+  const { problems, details } = closeDetails(result);
+  if (result.missing) details.push(`${plural(result.missing, "task")} not found in Todoist: already completed, deleted or not synced yet.`);
   const closed = result.closed.length;
+  const total = closed + result.failed.length + result.notAttempted.length + result.missing;
   return {
-    tone: problems ? "error" : "success",
-    message: problems
-      ? `Event created · ${closed} of ${plural(tasks.length, "task")} checked off`
-      : `Event created · ${plural(closed, "task")} checked off`,
+    tone: problems ? "error" : closed ? "success" : "info",
+    message: closed === total ? `Completed ${plural(closed, "task")}` : `Completed ${closed} of ${plural(total, "task")}`,
+    details,
+  };
+}
+
+/** Events added from calendar files. `total` is how many were asked for. */
+export function describeImport(result: AddResult, total: number): Summary {
+  const added = result.added.length;
+  const details = result.failed.map(({ title, reason }) => `Couldn't add “${title}”: ${reason}`);
+  if (result.stopped) details.push(result.stopped);
+  const problems = details.length > 0;
+  if (result.existed) details.unshift(`${plural(result.existed, "event")} already on your calendar from an earlier import.`);
+  return {
+    tone: problems ? "error" : added ? "success" : "info",
+    message: problems ? `Added ${added} of ${plural(total, "event")}` : added ? `Added ${plural(added, "event")}` : "Nothing new to add",
     details,
   };
 }

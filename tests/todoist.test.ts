@@ -6,7 +6,7 @@ vi.stubGlobal("fetch", fetchMock);
 let stored: Record<string, unknown> = {};
 vi.stubGlobal("chrome", { storage: { local: { get: async (key: string) => ({ [key]: stored[key] }) } } });
 
-const { closeTask, listProjects, listSections, listTasks, reopenTask, sectionProjectId, testConnection } = await import("../src/background/todoist");
+const { closeTask, getTasks, listProjects, listSections, listTasks, reopenTask, sectionProjectId, testConnection } = await import("../src/background/todoist");
 
 const BASE = "https://api.todoist.com/api/v1";
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json", ...headers } });
@@ -19,6 +19,16 @@ beforeEach(() => {
   fetchMock.mockReset();
   stored = { todoistToken: "  secret-token \n" };
   vi.stubGlobal("navigator", { onLine: true });
+});
+
+describe("getTasks", () => {
+  it("asks for 50 at a time and keeps the order asked for, without the ones that are gone", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `t${i}`);
+    fetchMock.mockResolvedValueOnce(page([{ id: "t3" }, { id: "t1" }]));
+    fetchMock.mockResolvedValueOnce(page([{ id: "t55" }]));
+    expect((await getTasks(ids)).map((t) => t.id)).toEqual(["t1", "t3", "t55"]);
+    expect(urls()).toEqual([`/tasks?ids=${ids.slice(0, 50).join("%2C")}&limit=200`, `/tasks?ids=${ids.slice(50).join("%2C")}&limit=200`]);
+  });
 });
 
 describe("Todoist requests", () => {

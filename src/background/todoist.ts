@@ -111,6 +111,17 @@ export async function listTasks(filter: FilterSpec, projects: readonly TodoistPr
   }
 }
 
+const IDS_PER_REQUEST = 50; // keeps the URL short
+
+/** GET /tasks?ids=…: the active ones among these tasks, in the order given. */
+export async function getTasks(ids: readonly string[]): Promise<TodoistTask[]> {
+  const byId = new Map<string, TodoistTask>();
+  for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) {
+    for (const task of await paginate<TodoistTask>("/tasks", { ids: ids.slice(i, i + IDS_PER_REQUEST).join(",") })) byId.set(task.id, task);
+  }
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
 /** The project a filter shows sections for (Inbox or a project), else null. */
 export function sectionProjectId(filter: FilterSpec, projects: readonly TodoistProject[]): string | null {
   if (filter.kind === "project") return filter.projectId;

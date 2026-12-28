@@ -1,10 +1,9 @@
 // Result toasts with actions (Undo, Open event). Success toasts auto-dismiss;
 // anything that needs attention stays until dismissed.
+import { EASE_OUT, reducedMotion } from "./dialog";
 import { h, icon } from "./dom";
 
-const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface ToastAction {
   label: string;
@@ -20,13 +19,15 @@ export interface ToastOptions {
   details?: string[];
   actions?: ToastAction[];
   link?: { label: string; href: string };
+  /** Asked for from the keyboard: put the focus on Dismiss (the choice that changes nothing), and back when it closes. */
+  focus?: boolean;
   /** Auto-dismiss after this many ms; null keeps it until dismissed. */
   timeoutMs: number | null;
 }
 
 export class Toasts {
   readonly el: HTMLElement;
-  private current: { node: HTMLElement; timer: number | undefined; undo: HTMLButtonElement | null } | null = null;
+  private current: { node: HTMLElement; timer: number | undefined; undo: HTMLButtonElement | null; returnFocus: HTMLElement | null } | null = null;
 
   constructor() {
     this.el = h("div", { class: "toast-layer" });
@@ -70,7 +71,8 @@ export class Toasts {
     }
     close.addEventListener("click", () => this.dismiss());
 
-    const entry = { node, timer: undefined as number | undefined, undo };
+    const returnFocus = options.focus ? (document.activeElement as HTMLElement | null) : null;
+    const entry = { node, timer: undefined as number | undefined, undo, returnFocus };
     this.current = entry;
     const arm = () => {
       clearTimeout(entry.timer);
@@ -80,7 +82,7 @@ export class Toasts {
     node.addEventListener("pointerenter", () => this.pause());
     node.addEventListener("focusin", () => this.pause());
     node.addEventListener("pointerleave", () => {
-      if (!node.contains((node.getRootNode() as ShadowRoot).activeElement)) arm();
+      if (this.current === entry && !this.hasFocus()) arm();
     });
     this.el.append(node);
     // Snackbar enters from below (ease-out), exits faster.
@@ -89,12 +91,14 @@ export class Toasts {
       { duration: 200, easing: EASE_OUT },
     );
     arm();
+    if (options.focus) close.focus({ preventScroll: true }); // also holds the timer (focusin)
   }
 
   dismiss(): void {
     if (!this.current) return;
     clearTimeout(this.current.timer);
-    const node = this.current.node;
+    const { node, returnFocus } = this.current;
+    if (returnFocus?.isConnected && this.hasFocus()) returnFocus.focus({ preventScroll: true });
     this.current = null;
     node.style.pointerEvents = "none";
     const exit = node.animate(
@@ -104,11 +108,20 @@ export class Toasts {
     exit.finished.then(() => node.remove(), () => node.remove());
   }
 
+  private hasFocus(): boolean {
+    const node = this.current?.node;
+    return Boolean(node?.contains((node.getRootNode() as ShadowRoot).activeElement));
+  }
+
   /**
-   * Ctrl/⌘+Z runs the showing toast's undo action. Only for keys from our own UI
+   * Esc closes the toast while the focus is on it. Ctrl/⌘+Z runs its undo action. Only for keys from our own UI
    * (Calendar has its own undo) and never from a text field, where it undoes typing.
    */
   handleKey(event: KeyboardEvent, fromUi: boolean): boolean {
+    if (event.key === "Escape" && this.hasFocus()) {
+      this.dismiss();
+      return true;
+    }
     const undo = this.current?.undo;
     if (!undo || undo.disabled || !fromUi) return false;
     if (event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return false;

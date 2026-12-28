@@ -11,6 +11,8 @@ export interface Settings {
   defaultTitle: string;
   topLinkUrl: string; // "" = no link in the top bar
   topLinkText: string; // "" = show the URL's host
+  todoistBar: boolean; // Schedule and Copy above Todoist's selection toolbar
+  sortWithClaude: boolean; // the "Sort with Claude" button in Todoist's sidebar
 }
 
 export const TOKEN_KEY = "todoistToken";
@@ -24,6 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultTitle: "Todoist",
   topLinkUrl: "",
   topLinkText: "",
+  todoistBar: true,
+  sortWithClaude: true,
 };
 
 const PRESETS: readonly FilterPreset[] = ["default", "today", "overdue", "upcoming", "inbox", "all", "custom"];
@@ -47,6 +51,8 @@ export function sanitizeSettings(raw: Partial<Record<keyof Settings, unknown>>):
         : DEFAULT_SETTINGS.defaultTitle,
     topLinkUrl: normalizeLinkUrl(raw.topLinkUrl),
     topLinkText: normalizeLinkText(raw.topLinkText),
+    todoistBar: raw.todoistBar !== false,
+    sortWithClaude: raw.sortWithClaude !== false,
   };
 }
 

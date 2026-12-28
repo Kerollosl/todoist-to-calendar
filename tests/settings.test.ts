@@ -7,7 +7,7 @@ describe("sanitizeSettings", () => {
   });
 
   it("keeps a well-formed set of preferences as it is", () => {
-    const good = { defaultFilter: "upcoming", customQuery: "#Work & today", defaultDuration: 45, includeLinks: true, defaultTitle: "Focus", topLinkUrl: "https://app.todoist.com/app/today", topLinkText: "Todoist" } as const;
+    const good = { defaultFilter: "upcoming", customQuery: "#Work & today", defaultDuration: 45, includeLinks: true, defaultTitle: "Focus", topLinkUrl: "https://app.todoist.com/app/today", topLinkText: "Todoist", todoistBar: false, sortWithClaude: false } as const;
     expect(sanitizeSettings(good)).toEqual(good);
     expect(sanitizeSettings(sanitizeSettings(good))).toEqual(good); // stored values read back unchanged
   });

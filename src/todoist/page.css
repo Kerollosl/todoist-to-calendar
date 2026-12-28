@@ -1,0 +1,12 @@
+/* The only thing drawn inside Todoist's own page: "Sort with Claude" in the sidebar. */
+.ttc-sort-item { list-style: none; margin: 4px 0; }
+.ttc-sort-item button {
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 34px; padding: 7px 10px;
+  border: 0; border-radius: 5px; background: transparent; color: inherit; text-align: left; cursor: pointer;
+  font: 400 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.ttc-sort-item svg { flex: none; opacity: .75; }
+.ttc-sort-item button:hover { background: rgba(128, 128, 128, .12); }
+.ttc-sort-item button:focus-visible { outline: 3px solid #246fe0; outline-offset: 2px; }
+.ttc-sort-item button:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 520px) { .ttc-sort-item button { min-height: 44px; } }

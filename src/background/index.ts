@@ -1,10 +1,13 @@
 // Service worker: the only place that talks to Todoist or Google. The content
 // script and options page reach it through chrome.runtime messages (see
 // src/shared/messages.ts); tokens never leave this context.
-import { isApiRequest, type Api, type ApiType, type Result } from "../shared/messages";
+import { boardUrl, buildPrompt } from "../core/claudePrompt";
+import { TODOIST_PAGE_TYPES, isApiRequest, type Api, type ApiType, type Result } from "../shared/messages";
 import type { TodoistProject } from "../shared/types";
 import { ApiError, toErrorInfo } from "./errors";
 import * as flow from "./flow";
+import { freeSlot } from "./freeTime";
+import * as icsImport from "./icsImport";
 import { PROJECTS_CACHE_KEY, forgetProjectsWhenTokenChanges, keepLocalStorageFromContentScripts } from "./storageGuard";
 import * as todoist from "./todoist";
 
@@ -41,12 +44,24 @@ const handlers: { [K in ApiType]?: Handler<K> } = {
     ]);
     return { tasks, projects, sections };
   },
+  "tasks/get": ({ ids }) => flow.findTasks(ids),
+  "tasks/complete": ({ ids }) => flow.completeTasks(ids),
   "todoist/test": async () => ({ projectCount: await todoist.testConnection() }),
   "calendar/context": () => flow.calendarContext(),
+  "calendar/freeSlot": ({ minutes }) => freeSlot(minutes),
   "google/connect": () => flow.connectGoogle(),
   "google/disconnect": () => flow.disconnectGoogle(),
   "event/create": ({ draft, complete }) => flow.createEvent(draft, complete === true),
   "undo": (req) => flow.undo(req),
+  "ics/read": ({ files }) => icsImport.readFiles(files),
+  "ics/add": ({ events, calendarId }) => icsImport.addEvents(events, calendarId),
+  "ics/remove": ({ ids, calendarId }) => icsImport.removeEvents(ids, calendarId),
+  "claude/open": async ({ projectUrl }) => {
+    const url = boardUrl(projectUrl);
+    if (!url) throw new ApiError({ kind: "bad-request", message: "Open the Inbox or a project first." });
+    await chrome.tabs.create({ url: `https://claude.ai/new?q=${encodeURIComponent(buildPrompt(url))}` });
+    return null;
+  },
   "options/open": async () => {
     await chrome.runtime.openOptionsPage();
     return null;
@@ -58,20 +73,22 @@ const handlers: { [K in ApiType]?: Handler<K> } = {
   },
 };
 
-/** Only our own content script on calendar.google.com and our own extension pages may call in. */
-function isTrustedSender(sender: chrome.runtime.MessageSender): boolean {
+/** Our own pages and our content script on Calendar may ask for anything, the one on Todoist only for what it uses. */
+function mayAsk(sender: chrome.runtime.MessageSender, type: ApiType): boolean {
   if (sender.id !== chrome.runtime.id) return false;
   const url = sender.url ?? "";
   if (url.startsWith(chrome.runtime.getURL(""))) return true;
   try {
-    return sender.tab !== undefined && new URL(url).origin === "https://calendar.google.com";
+    if (sender.tab === undefined) return false;
+    const { origin } = new URL(url);
+    return origin === "https://calendar.google.com" || (origin === "https://app.todoist.com" && TODOIST_PAGE_TYPES.has(type));
   } catch {
     return false;
   }
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, respond: (r: Result<unknown>) => void) => {
-  if (!isTrustedSender(sender) || !isApiRequest(message)) return false;
+  if (!isApiRequest(message) || !mayAsk(sender, message.type)) return false;
   const handler = handlers[message.type] as Handler<ApiType> | undefined;
   if (!handler) {
     respond({ ok: false, error: { kind: "bad-request", message: `Unsupported request: ${message.type}` } });
