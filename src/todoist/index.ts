@@ -1,12 +1,10 @@
-// Content script for app.todoist.com: Schedule and Copy for the selected tasks, the
+// Content script for app.todoist.com: Copy for the selected tasks, the
 // Priority button, and Sort with Claude. Our UI lives in one closed shadow root.
-import { totalDurationMinutes } from "../core/tasks";
 import { describeComplete } from "../core/results";
 import { h } from "../content/dom";
-import { EventFlow } from "../content/eventFlow";
+import { undoCompleted } from "../content/eventFlow";
 import { installKeyFirewall, pushKeyHandler } from "../content/keys";
-import { ConfirmPopover } from "../content/popover";
-import { BASE_CSS, POPOVER_CSS, TOAST_CSS } from "../content/styles";
+import { BASE_CSS, TOAST_CSS } from "../content/styles";
 import { detectTheme } from "../content/theme";
 import { Toasts } from "../content/toast";
 import { STALE_MESSAGE, isContextAlive, send } from "../shared/messages";
@@ -29,7 +27,7 @@ function boot(): void {
   host.setAttribute(KEEPS_SELECTION, "");
   for (const type of ["pointerdown", "mousedown", "click"]) host.addEventListener(type, (event) => event.stopPropagation());
   const root = h("div", { class: "ttc" });
-  host.attachShadow({ mode: "closed" }).append(h("style", {}, BASE_CSS + POPOVER_CSS + TOAST_CSS + DOCK_CSS), root);
+  host.attachShadow({ mode: "closed" }).append(h("style", {}, BASE_CSS + TOAST_CSS + DOCK_CSS), root);
   document.body.append(host);
 
   let settings: Settings = DEFAULT_SETTINGS;
@@ -37,18 +35,9 @@ function boot(): void {
   /** The page the "Mark complete" offer is about, while it is up. A new selection or page ends it. */
   let offer: { url: string; cleared: boolean } | null = null;
 
-  const popover = new ConfirmPopover();
   const toasts = new Toasts();
-  const dock = new Dock({ onSchedule: () => void schedule(), onCopy: () => void copy(false) });
-  root.append(dock.el, popover.el, toasts.el);
-  const flow = new EventFlow({
-    popover,
-    toasts,
-    gridOffset: () => null,
-    onClosed: () => check(),
-    onCreated: () => clearSelection(),
-    onUndone: () => {},
-  });
+  const dock = new Dock(() => void copy(false));
+  root.append(dock.el, toasts.el);
   const sort = new SortWithClaude((message, failed) => toasts.show({ tone: failed ? "error" : "success", message, timeoutMs: failed ? null : 8000 }));
 
   function showError(error: ErrorInfo): void {
@@ -63,7 +52,7 @@ function boot(): void {
 
   /** Run `work` on every selected task, with the dock showing what is going on. */
   async function withSelection(work: (tasks: PageTask[], expected: number) => Promise<void>): Promise<void> {
-    if (busy || popover.isOpen) return;
+    if (busy) return;
     if (!isContextAlive()) return showError({ kind: "stale", message: STALE_MESSAGE });
     const before = renderedSelection();
     const expected = Math.max(selectedCount(), before.length);
@@ -82,23 +71,6 @@ function boot(): void {
       check();
     }
   }
-
-  const schedule = () =>
-    withSelection(async (picked, expected) => {
-      const url = location.href;
-      dock.setBusy("Finding a free time…");
-      const context = flow.askContext();
-      const found = await send("tasks/get", { ids: picked.map((t) => t.id) });
-      if (!found.ok) return showError(found.error);
-      const { tasks } = found.data;
-      if (tasks.length === 0) return showError({ kind: "http", message: "Todoist no longer lists these tasks as active." });
-      const start = await flow.findStart(totalDurationMinutes(tasks, settings.defaultDuration), context);
-      if (location.href !== url) return; // moved on to another page meanwhile
-      const left = expected - tasks.length;
-      if (left > 0) start.notes.unshift(`${plural(left, "selected task")} couldn't be read and ${left === 1 ? "is" : "are"} left out.`);
-      const at = dock.el.getBoundingClientRect();
-      flow.confirm(tasks, start, at.left, at.top, await context, settings);
-    });
 
   const copy = (fromKeyboard: boolean) =>
     withSelection(async (tasks, expected) => {
@@ -129,7 +101,7 @@ function boot(): void {
     const summary = describeComplete(result);
     toasts.show({
       ...summary,
-      actions: result.closed.length ? [{ label: "Undo", undo: true, run: () => flow.undo({ closed: result.closed }, false) }] : [],
+      actions: result.closed.length ? [{ label: "Undo", undo: true, run: () => undoCompleted(toasts, { closed: result.closed }, false) }] : [],
       timeoutMs: summary.tone === "error" ? null : 12_000,
     });
   }
@@ -149,7 +121,7 @@ function boot(): void {
     }
     if (settings.todoistBar && count > 0) addPriorityButton();
     if (busy) return; // reading the board changes what is drawn
-    if (settings.todoistBar && count > 0 && !popover.isOpen) dock.show(count);
+    if (settings.todoistBar && count > 0) dock.show(count);
     else dock.hide();
   }
 
@@ -194,12 +166,11 @@ function boot(): void {
   installKeyFirewall((event) => event.composedPath().includes(host));
   pushKeyHandler((event) => {
     const shortcut = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.code === "KeyC";
-    if (!shortcut || !settings.todoistBar || popover.isOpen || dock.el.hidden) return false;
+    if (!shortcut || !settings.todoistBar || dock.el.hidden) return false;
     if (!event.repeat) void copy(true);
     return true;
   });
-  pushKeyHandler((event, fromUi) => !popover.isOpen && toasts.handleKey(event, fromUi));
-  pushKeyHandler((event) => popover.handleKey(event));
+  pushKeyHandler((event, fromUi) => toasts.handleKey(event, fromUi));
 }
 
 boot();

@@ -44,7 +44,6 @@ const handlers: { [K in ApiType]?: Handler<K> } = {
     ]);
     return { tasks, projects, sections };
   },
-  "tasks/get": ({ ids }) => flow.findTasks(ids),
   "tasks/complete": ({ ids }) => flow.completeTasks(ids),
   "todoist/test": async () => ({ projectCount: await todoist.testConnection() }),
   "calendar/context": () => flow.calendarContext(),

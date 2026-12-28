@@ -1,5 +1,4 @@
-// Tasks → confirm popover → event → toast with Undo. Shared by the panel on
-// Google Calendar and the Schedule button on Todoist.
+// Tasks → confirm popover → event → toast with Undo, for the panel on Google Calendar.
 import { initialTimes } from "../core/draft";
 import { describeCreate, describeSubmitFailure, describeUndo, safeEventLink } from "../core/results";
 import { taskRef, totalDurationMinutes } from "../core/tasks";
@@ -111,17 +110,20 @@ export class EventFlow {
     this.options.onCreated(result);
   }
 
-  /** Reopen the tasks that were completed and, if asked, delete the event. */
-  async undo(result: Pick<CreateResult, "event" | "closed">, deleteEvent: boolean): Promise<void> {
-    const { toasts, onUndone } = this.options;
-    const response = await send("undo", { eventId: result.event?.id, tasks: result.closed, deleteEvent });
-    if (!response.ok) {
-      toasts.show({ tone: "error", message: "Undo failed", details: [response.error.message], timeoutMs: null });
-    } else {
-      const summary = describeUndo(response.data, deleteEvent);
-      toasts.show({ ...summary, timeoutMs: summary.tone === "error" ? null : 6000 });
-    }
-    onUndone();
+  private async undo(result: Pick<CreateResult, "event" | "closed">, deleteEvent: boolean): Promise<void> {
+    await undoCompleted(this.options.toasts, result, deleteEvent);
+    this.options.onUndone();
+  }
+}
+
+/** Reopen the tasks that were completed and, if asked, delete the event. Also used by Copy on Todoist. */
+export async function undoCompleted(toasts: Toasts, result: Pick<CreateResult, "event" | "closed">, deleteEvent: boolean): Promise<void> {
+  const response = await send("undo", { eventId: result.event?.id, tasks: result.closed, deleteEvent });
+  if (!response.ok) {
+    toasts.show({ tone: "error", message: "Undo failed", details: [response.error.message], timeoutMs: null });
+  } else {
+    const summary = describeUndo(response.data, deleteEvent);
+    toasts.show({ ...summary, timeoutMs: summary.tone === "error" ? null : 6000 });
   }
 }
 

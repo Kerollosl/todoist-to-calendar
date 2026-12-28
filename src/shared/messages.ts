@@ -10,7 +10,6 @@ import type {
   EventDraft,
   FilesRead,
   FilterSpec,
-  FoundTasks,
   FreeSlot,
   ImportEvent,
   RemoveResult,
@@ -27,8 +26,6 @@ export interface Api {
     /** `sections` is filled for project and Inbox views (empty for filter views). */
     res: { tasks: TodoistTask[]; projects: TodoistProject[]; sections: TodoistSection[] };
   };
-  /** The same tasks as they are in Todoist now, in the order asked for. */
-  "tasks/get": { req: { ids: string[] }; res: FoundTasks };
   "tasks/complete": { req: { ids: string[] }; res: CompleteResult };
   "todoist/test": { req: Record<string, never>; res: { projectCount: number } };
   "calendar/context": { req: Record<string, never>; res: CalendarContext };
@@ -53,7 +50,6 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: ErrorInfo };
 
 const TYPES: ReadonlySet<string> = new Set<ApiType>([
   "tasks/list",
-  "tasks/get",
   "tasks/complete",
   "todoist/test",
   "calendar/context",
@@ -76,11 +72,7 @@ export function isApiRequest(message: unknown): message is ApiRequest {
 
 /** What the script on Todoist's page may ask for. Everything else is for Calendar and our own pages. */
 export const TODOIST_PAGE_TYPES: ReadonlySet<ApiType> = new Set<ApiType>([
-  "tasks/get",
   "tasks/complete",
-  "calendar/context",
-  "calendar/freeSlot",
-  "event/create",
   "undo",
   "claude/open",
   "options/open",

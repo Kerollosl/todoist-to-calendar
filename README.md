@@ -6,7 +6,7 @@ A Chrome extension (Manifest V3) that turns Todoist tasks into **one** Google Ca
 | --- | --- |
 | **Google Calendar** | Drag tasks from a side panel onto the calendar, or press **Schedule…** |
 | **Google Calendar** | Drop `.ics` files on the page, then press **Add all** |
-| **Todoist** | Select tasks, then press **Schedule** or **Copy** |
+| **Todoist** | Select tasks, then press **Copy** |
 
 It replaces two older extensions, [todoist-multi-select](https://github.com/Kerollosl/todoist-multi-select) and [ics-and-flights-to-gcal](https://github.com/Kerollosl/ics-and-flights-to-gcal). Remove them in `chrome://extensions`, or both sets of buttons show up.
 
@@ -52,10 +52,7 @@ Drop one or more `.ics` files anywhere on Google Calendar, or use the calendar b
 
 ## On Todoist
 
-Select tasks as you normally do in Todoist. Two buttons appear above its toolbar:
-
-- **Schedule** opens the same popover as on Google Calendar, at the next free time.
-- **Copy** (or ⌘/Ctrl+Shift+C) copies the task names as a list. The message that follows has **Mark complete**, with Undo.
+Select tasks as you normally do in Todoist. A **Copy** button appears above its toolbar. It (or ⌘/Ctrl+Shift+C) copies the task names as a list. The message that follows has **Mark complete**, with Undo.
 
 Todoist's toolbar also gets a **Priority** button. **Sort with Claude**, in the sidebar, adds the sections Group 1, 2 and 3 to a board and opens a sorting prompt in Claude. Nothing is sent until you press Send there.
 
@@ -78,7 +75,7 @@ Click the extension's toolbar icon to open them.
 | --- | --- |
 | **Todoist** | Save, test or remove your API token |
 | **Google Calendar** | Connect or disconnect. **Setup and details** holds the OAuth steps, the calendar's time zone and the extension ID |
-| **On Todoist** | Turn **Schedule and Copy** or **Sort with Claude** off |
+| **On Todoist** | Turn **Copy** or **Sort with Claude** off |
 | **Panel and events** | The view the panel opens on, your own Todoist filter, the default event title and length (30 minutes), and Todoist links in the event |
 | **Top bar link** | The URL and text of the optional link |
 
@@ -168,7 +165,7 @@ npm run package     # zip dist/ for the Chrome Web Store
 | `src/content/theme.ts` | Reads Calendar's light/dark theme, surface color, card radius and font at runtime |
 | `src/content/panel.ts`, `drag.ts`, `dragSession.ts`, `popover.ts`, `toast.ts` | In-page UI (closed Shadow DOM) |
 | `src/content/importFlow.ts`, `importDialog.ts`, `fileDrop.ts` | Adding calendar files |
-| `src/content/eventFlow.ts` | Popover → create → undo, shared by Calendar and Todoist |
+| `src/content/eventFlow.ts` | Popover → create → undo |
 | `src/todoist/` | Everything on Todoist's page. Its selectors are in `selectors.ts` (fragile) |
 | `src/content/topLink.ts` | The optional top bar link, on Calendar and Todoist |
 | `src/core/` | Pure, unit-tested logic: selection, sections/pages, time/RFC 3339, description, filters, template URL, results, free time, calendar files |

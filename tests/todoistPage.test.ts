@@ -3,26 +3,18 @@
 // stand-in worker, and the buttons that appear once tasks are selected.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Api, Result } from "../src/shared/messages";
-import type { TodoistTask } from "../src/shared/types";
 
 type Reply<K extends keyof Api> = Result<Api[K]["res"]>;
-const task = (id: string): TodoistTask => ({ id, content: `Task ${id}`, description: "", project_id: "p", priority: 1, due: null, duration: { amount: 20, unit: "minute" }, child_order: 0 });
 const ref = (id: string) => ({ id, content: `Task ${id}`, isRecurring: false });
 
 const answers = {
-  get: ({ ids }: { ids: string[] }): Reply<"tasks/get"> => ({ ok: true, data: { tasks: ids.map(task), missing: 0 } }),
   complete: ({ ids }: { ids: string[] }): Reply<"tasks/complete"> => ({ ok: true, data: { closed: ids.map(ref), failed: [], notAttempted: [], missing: 0 } }),
-  freeSlot: (): Reply<"calendar/freeSlot"> => ({ ok: true, data: { slot: { date: "2026-11-19", minutes: 15 * 60 }, complete: true } }),
 };
 const sent: { type: string; [key: string]: unknown }[] = [];
 const sendMessage = async (message: { type: string }) => {
   sent.push(message);
   const data = message as never;
-  if (message.type === "tasks/get") return answers.get(data);
   if (message.type === "tasks/complete") return answers.complete(data);
-  if (message.type === "calendar/freeSlot") return answers.freeSlot();
-  if (message.type === "calendar/context") return { ok: true, data: { googleConfigured: true, googleConnected: true, googleDisabled: false, timeZone: "America/New_York", allCalendars: true } };
-  if (message.type === "event/create") return { ok: true, data: { mode: "api", event: { id: "e1", timeZone: "America/New_York" }, closed: [ref("a")], failed: [], notAttempted: [] } };
   if (message.type === "undo") return { ok: true, data: { reopened: [ref("a")], failed: [], skippedRecurring: [], eventDeleted: false } };
   return { ok: true, data: null };
 };
@@ -78,7 +70,8 @@ const toast = () => [...ui.querySelectorAll(".toast-message")].at(-1)?.textConte
 const press = (init: KeyboardEventInit) => document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, composed: true, cancelable: true, ...init }));
 const dockShown = async (count: number) => vi.waitFor(() => {
   expect(one(".dock")!.hidden).toBe(false);
-  expect(one(".dock-main")!.textContent).toBe(`Schedule ${count} task${count === 1 ? "" : "s"}`);
+  expect(ui.querySelectorAll(".dock button")).toHaveLength(1); // Copy only
+  expect(one(".dock button")!.textContent).toBe(`Copy ${count} task${count === 1 ? "" : "s"}`);
 });
 
 beforeEach(async () => {
@@ -125,58 +118,11 @@ describe("the buttons", () => {
   });
 });
 
-describe("Schedule", () => {
-  it("opens the popover at the free slot with the tasks as Todoist's API has them", async () => {
-    select("a", "b");
-    await dockShown(2);
-    one(".dock-main")!.click();
-    one(".dock-main")!.click(); // once is enough
-    await vi.waitFor(() => expect(one(".popover")).not.toBeNull());
-    expect(types().sort()).toEqual(["calendar/context", "calendar/freeSlot", "tasks/get"]);
-    expect(last("tasks/get")).toMatchObject({ ids: ["a", "b"] });
-    expect(last("calendar/freeSlot")).toMatchObject({ minutes: 40 });
-    expect(one<HTMLInputElement>('[aria-label="Start time"]')!.value).toBe("15:00");
-    expect(one(".popover .hint")!.textContent).toBe("40m · next free time");
-    expect(one(".dock")!.hidden).toBe(true);
-
-    one(".popover form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(toast()).toBe("Event created · 1 task checked off"));
-    expect(selected()).toBe(0); // the selection is done with
-    expect(button("Undo")).toBeDefined();
-  });
-
-  it("keeps the selection when cancelled", async () => {
-    select("a");
-    await dockShown(1);
-    one(".dock-main")!.click();
-    await vi.waitFor(() => expect(one(".popover")).not.toBeNull());
-    button("Cancel").click();
-    await dockShown(1);
-    expect(selected()).toBe(1);
-  });
-
-  it("says what is missing: a token, or tasks Todoist no longer has", async () => {
-    const { get } = answers;
-    answers.get = () => ({ ok: false, error: { kind: "no-token", message: "Add your Todoist API token in the extension options." } });
-    select("a", "b");
-    await dockShown(2);
-    one(".dock-main")!.click();
-    await vi.waitFor(() => expect(toast()).toMatch(/Add your Todoist API token/));
-    button("Open options").click();
-    await vi.waitFor(() => expect(types()).toContain("options/open"));
-    answers.get = ({ ids }) => ({ ok: true, data: { tasks: [task(ids[0]!)], missing: 1 } });
-    one(".dock-main")!.click();
-    await vi.waitFor(() => expect(one(".popover .warn")?.textContent).toBe("1 selected task couldn't be read and is left out."));
-    button("Cancel").click();
-    answers.get = get;
-  });
-});
-
 describe("Copy", () => {
   it("puts a numbered list with links on the clipboard, then completes through the API, with Undo", async () => {
     select("a", "b");
     await dockShown(2);
-    button("Copy").click();
+    one(".dock button")!.click();
     await vi.waitFor(() => expect(toast()).toBe("Copied 2 tasks"));
     expect(copied).toEqual(["1. Task [a](https://example.com/a)\n    - one\n    - two\n\n2. Task [b](https://example.com/b)"]);
     expect(selected()).toBe(0);
@@ -201,7 +147,7 @@ describe("Copy", () => {
   it("drops the offer once other tasks are selected", async () => {
     select("a");
     await dockShown(1);
-    button("Copy").click();
+    one(".dock button")!.click();
     await vi.waitFor(() => expect(button("Mark complete")).toBeDefined());
     await new Promise((r) => setTimeout(r, 150));
     select("b");

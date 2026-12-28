@@ -11,7 +11,7 @@ export interface Settings {
   defaultTitle: string;
   topLinkUrl: string; // "" = no link in the top bar
   topLinkText: string; // "" = show the URL's host
-  todoistBar: boolean; // Schedule and Copy above Todoist's selection toolbar
+  todoistBar: boolean; // Copy above Todoist's selection toolbar
   sortWithClaude: boolean; // the "Sort with Claude" button in Todoist's sidebar
 }
 
