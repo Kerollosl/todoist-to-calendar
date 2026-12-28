@@ -65,3 +65,13 @@ it("shows the sanitized value of the field being left, and only that field", asy
   await vi.advanceTimersByTimeAsync(400);
   expect(sync).toMatchObject({ defaultDuration: 45, defaultTitle: "Todoist", topLinkText: "My board" });
 });
+
+it("shows the state of both connections, and only the buttons that can do something", () => {
+  expect(document.getElementById("token-state")!.textContent).toBe("Not connected");
+  expect(document.getElementById("test-token")!.hidden).toBe(true);
+  expect(document.getElementById("remove-token")!.hidden).toBe(true);
+  // This build has no OAuth client ID.
+  expect(document.getElementById("g-conn")!.textContent).toBe("Needs setup");
+  expect(document.getElementById("g-disconnect")!.hidden).toBe(true);
+  expect((document.getElementById("setup") as HTMLDetailsElement).open).toBe(true);
+});

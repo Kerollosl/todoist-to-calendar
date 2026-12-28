@@ -9,9 +9,11 @@
 //   Being a fixed-width flex item, it narrows the main column (verified:
 //   408px → 88px in a 736px window, restored on removal).
 // If the row can't be found, or Calendar keeps removing our element, we fall
-// back to the floating panel.
+// back to the floating panel. A narrow window has no room for a docked panel
+// either: there it floats too, as a bottom sheet (see styles.ts).
 import type { CalendarLook } from "./theme";
 import { applyLook } from "./theme";
+import { NARROW } from "./styles";
 
 const DOCK_WIDTH = 320;
 const GAP = 16; // Calendar's gap between its cards and the rail
@@ -48,6 +50,7 @@ export function createDock(opts: { panel: HTMLElement; floatingRoot: HTMLElement
   let reinserts = 0;
   let observer: MutationObserver | null = null;
   let timer = 0;
+  const narrow = matchMedia(NARROW);
 
   const nudgeCalendar = () => window.dispatchEvent(new Event("resize")); // let Calendar re-measure its grid
 
@@ -60,6 +63,7 @@ export function createDock(opts: { panel: HTMLElement; floatingRoot: HTMLElement
   }
 
   function dock(): boolean {
+    if (narrow.matches) return false;
     const found = findDockRow();
     if (!found) return false;
     if (host.parentElement !== found.row || host.nextElementSibling !== found.rail) found.rail.before(host);
@@ -91,6 +95,13 @@ export function createDock(opts: { panel: HTMLElement; floatingRoot: HTMLElement
       opts.onChange();
     }
   }
+
+  narrow.addEventListener("change", () => {
+    if (!open || reinserts > MAX_REINSERTS) return;
+    if (!dock()) float();
+    nudgeCalendar();
+    opts.onChange();
+  });
 
   return {
     host,

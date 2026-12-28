@@ -26,7 +26,7 @@ export class DragOverlay {
   constructor() {
     this.chipTitle = h("span", { class: "chip-title" });
     this.chipHint = h("span", { class: "chip-hint" });
-    this.chip = h("div", { class: "chip", hidden: true, "aria-hidden": "true" }, this.chipTitle, this.chipHint);
+    this.chip = h("div", { class: "drag-chip", hidden: true, "aria-hidden": "true" }, this.chipTitle, this.chipHint);
     this.ghostLabel = h("span", { class: "ghost-label" });
     this.ghost = h("div", { class: "ghost", hidden: true, "aria-hidden": "true" }, this.ghostLabel);
     this.live = h("div", { class: "sr-only", role: "status", "aria-live": "assertive" });

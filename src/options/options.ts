@@ -10,6 +10,12 @@ function setStatus(el: HTMLElement, text: string, tone: "ok" | "bad" | "" = ""):
   el.className = `status${tone ? ` ${tone}` : ""}`;
 }
 
+/** The state at a glance, in a section's title row. */
+function setPill(el: HTMLElement, text: string, tone: "ok" | "bad" | ""): void {
+  el.textContent = text;
+  el.className = `pill${tone ? ` ${tone}` : ""}`;
+}
+
 // ------------------------------------------------------------------ Todoist
 
 const tokenInput = $<HTMLInputElement>("token");
@@ -20,8 +26,8 @@ async function showTokenState(): Promise<void> {
   const has = typeof stored === "string" && stored.length > 0;
   tokenInput.value = "";
   tokenInput.placeholder = has ? `Saved token ending in …${(stored as string).slice(-4)}` : "Paste your token";
-  $<HTMLButtonElement>("remove-token").disabled = !has;
-  $<HTMLButtonElement>("test-token").disabled = !has;
+  $("remove-token").hidden = $("test-token").hidden = !has;
+  setPill($("token-state"), has ? "Token saved" : "Not connected", has ? "ok" : "bad");
 }
 
 async function testToken(): Promise<void> {
@@ -129,25 +135,17 @@ for (const key of ["defaultDuration", "defaultTitle", "topLinkText"] as const) {
 const gStatus = $("g-status");
 const clientId = chrome.runtime.getManifest().oauth2?.client_id ?? "";
 
+/** `ctx` is null while the answer is awaited, or when there was none: nothing is claimed then. */
 function renderGoogle(ctx: CalendarContext | null): void {
-  $("g-client").replaceChildren(
-    clientId
-      ? Object.assign(document.createElement("span"), { className: "pill ok", textContent: "Included in this build" })
-      : Object.assign(document.createElement("span"), { className: "pill bad", textContent: "Not set — see setup below" }),
-  );
-  let conn = "Not connected";
-  let tone = "bad";
-  if (!clientId) conn = "Unavailable until a client ID is built in";
-  else if (ctx?.googleDisabled) conn = "Disconnected (using the prefilled-page fallback)";
-  else if (ctx?.googleConnected) {
-    conn = "Connected";
-    tone = "ok";
-  }
-  $("g-conn").replaceChildren(Object.assign(document.createElement("span"), { className: `pill ${tone}`, textContent: conn }));
+  const connected = Boolean(ctx?.googleConnected && !ctx.googleDisabled);
+  $("g-client").textContent = clientId ? "Included in this build" : "Not set. Follow the steps below.";
+  if (!clientId) setPill($("g-conn"), "Needs setup", "bad");
+  else if (!ctx) setPill($("g-conn"), "", "");
+  else setPill($("g-conn"), connected ? "Connected" : ctx.googleDisabled ? "Disconnected" : "Not connected", connected ? "ok" : "bad");
   $("g-zone").textContent = ctx?.timeZone ?? "–";
-  $<HTMLButtonElement>("g-connect").disabled = !clientId || Boolean(ctx?.googleConnected && !ctx.googleDisabled);
-  $<HTMLButtonElement>("g-disconnect").disabled = !clientId || !ctx?.googleConnected || ctx.googleDisabled;
-  ($("setup") as HTMLDetailsElement).open = !clientId;
+  $<HTMLButtonElement>("g-connect").disabled = !clientId;
+  $("g-connect").hidden = connected;
+  $("g-disconnect").hidden = !clientId || !connected;
 }
 
 async function refreshGoogle(): Promise<void> {
@@ -193,6 +191,7 @@ fillPrefs(DEFAULT_SETTINGS);
 void (async () => {
   fillPrefs(await getSettings());
   await showTokenState();
+  ($("setup") as HTMLDetailsElement).open = !clientId;
   renderGoogle(null);
   await refreshGoogle();
 })();

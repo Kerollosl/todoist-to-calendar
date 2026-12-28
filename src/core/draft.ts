@@ -61,6 +61,18 @@ export function convertTimes(
   return { allDay: false, start, end: addMinutes(start, durationMinutes) };
 }
 
+/**
+ * A new end time for a timed draft, from a field that holds only the time. The end
+ * lands on the start's day, or on the next one when that time is not after the start.
+ * A draft of a day or longer keeps its end date: that one was chosen on purpose.
+ */
+export function withEndTime(times: Pick<EventDraft, "allDay" | "start" | "end">, time: string): Pick<EventDraft, "allDay" | "start" | "end"> {
+  if (wallDiffMinutes(times.start, times.end) >= 24 * 60) return { ...times, end: `${times.end.slice(0, 10)}T${time}` };
+  const date = times.start.slice(0, 10);
+  const end = `${date}T${time}`;
+  return { ...times, end: end > times.start ? end : `${addDays(date, 1)}T${time}` };
+}
+
 export function validateDraft(draft: Pick<EventDraft, "title" | "allDay" | "start" | "end" | "tasks">): string | null {
   if (!draft.title.trim()) return "Add a title.";
   if (draft.tasks.length === 0) return "No tasks selected.";

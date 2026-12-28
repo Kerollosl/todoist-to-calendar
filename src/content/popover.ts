@@ -1,6 +1,6 @@
 // Confirmation popover shown at the drop point: edit the title and times,
 // review the numbered tasks, then choose how to create the event.
-import { convertTimes, descriptionLines, validateDraft } from "../core/draft";
+import { convertTimes, descriptionLines, validateDraft, withEndTime } from "../core/draft";
 import { formatDuration, plainTitle } from "../core/tasks";
 import { addDays, addMinutes, wallDiffMinutes } from "../core/time";
 import type { EventDraft, TaskRef } from "../shared/types";
@@ -60,8 +60,14 @@ export class ConfirmPopover {
       "aria-label": "Event title",
     });
     const allDayInput = h("input", { type: "checkbox" });
-    const startInput = h("input", { required: true, "aria-label": "Start" });
-    const endInput = h("input", { required: true, "aria-label": "End" });
+    const startDate = h("input", { type: "date", required: true, "aria-label": "Start date" });
+    const endDate = h("input", { type: "date", required: true, "aria-label": "End date" });
+    const startTime = h("input", { type: "time", required: true, "aria-label": "Start time" });
+    const endTime = h("input", { type: "time", required: true, "aria-label": "End time" });
+    const dash = () => h("span", { class: "dash", "aria-hidden": "true" }, "–");
+    // The end date shows only when it says something: all-day ranges, and events that run past midnight.
+    const endDatePart = h("span", { class: "when-end" }, dash(), endDate);
+    const timesRow = h("div", { class: "when-row" }, startTime, dash(), endTime);
     const durationHint = h("span", { class: "hint" });
     const error = h("div", { class: "error", role: "alert", hidden: true });
     const primary = h("button", { class: "btn primary", type: "submit" }, "Create & check off tasks");
@@ -69,15 +75,22 @@ export class ConfirmPopover {
     const cancel = h("button", { class: "btn", type: "button" }, "Cancel");
     const buttons = [primary, eventOnly, cancel];
 
+    // Assigning a field its own value would still interrupt someone typing in it.
+    const put = (input: HTMLInputElement, value: string) => {
+      if (input.value !== value) input.value = value;
+    };
     const syncInputs = () => {
       allDayInput.checked = times.allDay;
-      startInput.type = endInput.type = times.allDay ? "date" : "datetime-local";
-      startInput.value = times.start;
-      endInput.value = times.end;
+      put(startDate, times.start.slice(0, 10));
+      put(endDate, times.end.slice(0, 10));
+      timesRow.hidden = times.allDay;
+      endDatePart.hidden = !times.allDay && times.start.slice(0, 10) === times.end.slice(0, 10);
       if (times.allDay) {
         const days = Math.round((Date.parse(times.end) - Date.parse(times.start)) / 86_400_000) + 1;
-        durationHint.textContent = days > 1 ? `All day · ${days} days` : "All day";
+        durationHint.textContent = days > 1 ? `${days} days` : "";
       } else {
+        put(startTime, times.start.slice(11, 16));
+        put(endTime, times.end.slice(11, 16));
         const minutes = wallDiffMinutes(times.start, times.end);
         durationHint.textContent = minutes > 0 ? formatDuration(minutes) : "";
       }
@@ -87,22 +100,27 @@ export class ConfirmPopover {
       times = convertTimes(times, allDayInput.checked, req.defaultDuration);
       syncInputs();
     });
-    startInput.addEventListener("change", () => {
-      const value = startInput.value;
-      if (!value) return;
+    const moveStart = () => {
+      if (!startDate.value || (!times.allDay && !startTime.value)) return;
       if (times.allDay) {
         const span = Math.round((Date.parse(times.end) - Date.parse(times.start)) / 86_400_000);
-        times = { allDay: true, start: value, end: addDays(value, Math.max(0, span)) };
+        times = { allDay: true, start: startDate.value, end: addDays(startDate.value, Math.max(0, span)) };
       } else {
         // Keep the duration when the start moves, like Calendar does.
         const duration = wallDiffMinutes(times.start, times.end);
-        const start = value.slice(0, 16);
+        const start = `${startDate.value}T${startTime.value.slice(0, 5)}`;
         times = { allDay: false, start, end: addMinutes(start, duration > 0 ? duration : req.defaultDuration) };
       }
       syncInputs();
+    };
+    startDate.addEventListener("change", moveStart);
+    startTime.addEventListener("change", moveStart);
+    endTime.addEventListener("change", () => {
+      if (endTime.value) times = withEndTime(times, endTime.value.slice(0, 5));
+      syncInputs();
     });
-    endInput.addEventListener("change", () => {
-      if (endInput.value) times = { ...times, end: times.allDay ? endInput.value : endInput.value.slice(0, 16) };
+    endDate.addEventListener("change", () => {
+      if (endDate.value) times = { ...times, end: times.allDay ? endDate.value : `${endDate.value}T${times.end.slice(11, 16)}` };
       syncInputs();
     });
 
@@ -115,7 +133,7 @@ export class ConfirmPopover {
           "div",
           { class: "warn" },
           icon("warning"),
-          h("span", {}, `${recurring.length === 1 ? "Recurring task" : "Recurring tasks"}: ${names}. Checking off moves ${recurring.length === 1 ? "it" : "them"} to the next date instead of finishing ${recurring.length === 1 ? "it" : "them"}.`),
+h("span", {}, `${names} ${recurring.length === 1 ? "repeats. Checking it off moves it to its next date." : "repeat. Checking them off moves them to their next dates."}`),
         ),
       );
     }
@@ -146,11 +164,11 @@ export class ConfirmPopover {
         h(
           "div",
           { class: "when" },
-          h("label", {}, h("span", {}, "Starts"), startInput),
-          h("label", {}, h("span", {}, "Ends"), endInput),
+          h("div", { class: "when-row" }, startDate, endDatePart),
+          timesRow,
+          h("div", { class: "when-foot" }, h("label", { class: "toggle" }, allDayInput, "All day"), durationHint),
         ),
       ),
-      h("div", { class: "row-inline" }, h("label", { class: "toggle" }, allDayInput, "All day"), durationHint),
       ...warnings,
       h(
         "div",
@@ -162,16 +180,16 @@ export class ConfirmPopover {
           h(
             "div",
             { class: "preview-head" },
-            h("span", {}, `${req.tasks.length} task${req.tasks.length === 1 ? "" : "s"} in the description`),
+            h("span", {}, `${req.tasks.length} task${req.tasks.length === 1 ? "" : "s"}`),
             req.includeLinks ? h("span", { class: "hint" }, "with links") : null,
           ),
           list,
         ),
       ),
       error,
-      h("div", { class: "actions" }, cancel, eventOnly, primary),
+      h("div", { class: "actions" }, primary, eventOnly, cancel),
     );
-    const card = h("div", { class: "popover", role: "dialog", "aria-modal": "true", "aria-labelledby": "ttc-pop-title" }, form);
+    const card = h("div", { class: "popover", role: "dialog", "aria-modal": "true", "aria-labelledby": "ttc-pop-title", tabindex: "-1" }, form);
     this.card = card;
     syncInputs();
 
@@ -182,7 +200,7 @@ export class ConfirmPopover {
     const setBusy = (busy: boolean, label?: string) => {
       this.busy = busy;
       for (const b of buttons) b.disabled = busy;
-      for (const input of [titleInput, allDayInput, startInput, endInput]) input.disabled = busy;
+      for (const input of [titleInput, allDayInput, startDate, startTime, endTime, endDate]) input.disabled = busy;
       primary.textContent = busy && label ? label : "Create & check off tasks";
     };
     const run = async (complete: boolean) => {
@@ -238,8 +256,12 @@ export class ConfirmPopover {
         : [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }],
       { duration: 180, easing: EASE_OUT },
     );
-    titleInput.focus();
-    titleInput.select();
+    // On a phone, focusing a text field raises the keyboard over the sheet: leave that to a tap.
+    if (matchMedia("(pointer: coarse)").matches) card.focus({ preventScroll: true });
+    else {
+      titleInput.focus();
+      titleInput.select();
+    }
   }
 
   close(): void {
@@ -271,7 +293,7 @@ export class ConfirmPopover {
       return true;
     }
     if (event.key === "Tab") {
-      const focusables = [...this.card.querySelectorAll<HTMLElement>("input, button")].filter((el) => !el.hidden && !(el as HTMLButtonElement).disabled);
+      const focusables = [...this.card.querySelectorAll<HTMLElement>("input, button")].filter((el) => !el.closest("[hidden]") && !(el as HTMLButtonElement).disabled);
       if (focusables.length === 0) return true;
       const root = this.card.getRootNode() as ShadowRoot;
       const index = focusables.indexOf(root.activeElement as HTMLElement);
@@ -282,7 +304,7 @@ export class ConfirmPopover {
     return false;
   }
 
-  /** Beside the drop point, flipped and clamped to stay on screen. */
+  /** Beside the drop point, flipped and clamped to stay on screen. (In a narrow window the CSS makes it a bottom sheet instead.) */
   private position(card: HTMLElement, x: number, y: number): void {
     const margin = 12;
     const { width, height } = card.getBoundingClientRect();

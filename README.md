@@ -2,14 +2,14 @@
 
 A Chrome extension (Manifest V3) that lets you drag Todoist tasks onto Google Calendar and turn them into **one** calendar event. You can then check the tasks off in Todoist, with Undo.
 
-- A Todoist button in Calendar's right-hand rail (next to Keep, Tasks and Contacts) opens a 320px side panel. The panel docks beside the rail like Calendar's own Tasks panel, and the grid narrows rather than being covered. If the rail is hidden, a floating tab on the right edge opens a floating panel instead.
+- A Todoist button in Calendar's right-hand rail (next to Keep, Tasks and Contacts) opens a 320px side panel. The panel docks beside the rail like Calendar's own Tasks panel, and the grid narrows rather than being covered. If the rail is hidden, a floating tab on the right edge opens a floating panel instead. In a narrow window (under 720px) the panel and the event dialog are sheets along the bottom edge.
 - The panel opens on your **Inbox**, with one page per Todoist section, like board columns:
-  - Swipe left and right on a trackpad, use the ‹ › buttons, click a section chip, or press ← →.
+  - Swipe left and right, click a section tab, or press ← →.
   - The "Inbox ▾" switcher picks any project (also paged by section) or Today & overdue, Today, Overdue, Upcoming, All tasks, or your own Todoist filter.
   - Search across every section: titles, descriptions, project names and labels (`@errand`).
   - Each row has an **Open in Todoist** link (shown on hover, or press O for the task under the keyboard cursor).
   - Set **Default view** to *Last used* in the options to reopen the panel where you left it.
-  - Rows look like Todoist's: priority ring, description preview, colored due date, duration, recurring icon, and nested subtasks.
+  - Each row has a selection box in the task's priority color, a description preview, a colored due date, the duration, a recurring icon, and nested subtasks.
 - Multi-select, across sections:
   - Click toggles a task, shift-click selects a range, and cmd/ctrl-click adds one.
   - Keyboard: ↑/↓ moves, ←/→ changes section, Space toggles, shift+↑/↓ extends the range, ⌘/Ctrl+A selects all on the page, Esc clears.
@@ -18,7 +18,7 @@ A Chrome extension (Manifest V3) that lets you drag Todoist tasks onto Google Ca
   - The header band above the grid creates an all-day event.
   - Month view creates all-day events.
 - No drag needed: **Schedule…** (or ⌘/Ctrl+Enter in the list) opens the same popover for the selection, or for the task under the keyboard cursor, starting at the next quarter hour.
-- A confirmation popover lets you edit the title (default "Todoist") and the times, and shows the numbered task list. It warns about recurring tasks. Then choose **Create & check off tasks** or **Create event only**.
+- A confirmation popover lets you edit the title (default "Todoist"), the date and the times, and shows the numbered task list. It warns about recurring tasks. Then choose **Create & check off tasks** or **Create event only**.
 - The event description is plain text, one numbered task per line, with optional Todoist links. Each line of a task's own Todoist description follows as an indented bullet:
   ```
   1. Task title

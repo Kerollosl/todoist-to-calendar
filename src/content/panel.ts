@@ -2,9 +2,9 @@
 //
 //   header   logo + view switcher ("Inbox ▾") · refresh · close
 //   search   pill field
-//   pager    ‹ [No section] [Group 1 3] [Group 2 5] … ›   (project views with sections)
+//   tabs     No section 5 · Group 1 3 · Group 2 5 …   (project views with sections)
 //   track    horizontal scroll-snap pages, one per section; each page scrolls vertically
-//   footer   selection count
+//   footer   selection count and total time, Clear, Schedule…
 //
 // The track is the listbox (aria-activedescendant points at the keyboard
 // cursor). Selection spans pages; the keyboard and shift-ranges act on the
@@ -23,7 +23,7 @@ import {
 import { noticeText, panelBody, type PanelBody } from "../core/panelState";
 import { buildPages, pageOrder, type Page, type Row } from "../core/sections";
 import { EMPTY_SELECTION, reduceSelection, selectedInOrder, type SelectionAction, type SelectionState } from "../core/selection";
-import { descriptionPreview, dueInfo, formatDuration, plainTitle, priorityLabel, projectColor, projectOrder, taskDurationMinutes, taskLink } from "../core/tasks";
+import { descriptionPreview, dueInfo, formatDuration, plainTitle, priorityLabel, projectColor, projectOrder, taskDurationMinutes, taskLink, totalDurationMinutes } from "../core/tasks";
 import { STALE_MESSAGE, isContextAlive, send } from "../shared/messages";
 import { DEFAULT_SETTINGS, getLastView, getSettings, sanitizeSettings, saveLastView, type Settings } from "../shared/settings";
 import type { ErrorInfo, TodoistProject, TodoistSection, TodoistTask } from "../shared/types";
@@ -53,10 +53,7 @@ export class Panel {
   private readonly menu: HTMLElement;
   private readonly searchInput: HTMLInputElement;
   private readonly refreshBtn: HTMLButtonElement;
-  private readonly pager: HTMLElement;
   private readonly tabs: HTMLElement;
-  private readonly prevBtn: HTMLButtonElement;
-  private readonly nextBtn: HTMLButtonElement;
   private readonly status: HTMLElement;
   private readonly track: HTMLElement;
   private readonly countEl: HTMLElement;
@@ -116,10 +113,7 @@ export class Panel {
     this.refreshBtn = h("button", { class: "icon-btn", type: "button", title: "Refresh", "aria-label": "Refresh tasks" }, icon("refresh"));
     const closeBtn = h("button", { class: "icon-btn", type: "button", title: "Close", "aria-label": "Close Todoist panel" }, icon("close"));
     this.searchInput = h("input", { type: "search", placeholder: "Search tasks", "aria-label": "Search tasks", autocomplete: "off", spellcheck: "false" });
-    this.prevBtn = h("button", { class: "icon-btn pager-btn", type: "button", "aria-label": "Previous section" }, icon("chevronLeft"));
-    this.nextBtn = h("button", { class: "icon-btn pager-btn", type: "button", "aria-label": "Next section" }, icon("chevronRight"));
-    this.tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Sections" });
-    this.pager = h("div", { class: "pager", hidden: true }, this.prevBtn, this.tabs, this.nextBtn);
+    this.tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Sections", hidden: true });
     // Focusable from code only: it holds the keyboard focus while it stands in for the list (see focusBody).
     this.status = h("div", { class: "status", role: "status", "aria-live": "polite", tabindex: "-1", hidden: true });
     this.track = h("div", { class: "track", role: "listbox", "aria-label": "Todoist tasks", "aria-multiselectable": "true", tabindex: "0" });
@@ -128,7 +122,7 @@ export class Panel {
     const modKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
     this.scheduleBtn = h(
       "button",
-      { class: "btn", type: "button", hidden: true, title: `Schedule at the next quarter hour (${modKey}Enter)`, "aria-keyshortcuts": "Control+Enter Meta+Enter" },
+      { class: "btn primary", type: "button", hidden: true, title: `Schedule at the next quarter hour (${modKey}Enter)`, "aria-keyshortcuts": "Control+Enter Meta+Enter" },
       "Schedule…",
     );
     this.live = h("div", { class: "sr-only", "aria-live": "polite" });
@@ -139,7 +133,7 @@ export class Panel {
       h("div", { class: "head" }, this.switcher, h("span", { class: "spacer" }), this.refreshBtn, closeBtn),
       this.menu,
       h("div", { class: "search" }, icon("search"), this.searchInput),
-      this.pager,
+      this.tabs,
       this.status,
       this.track,
       h("div", { class: "foot" }, this.countEl, this.clearBtn, this.scheduleBtn),
@@ -167,8 +161,16 @@ export class Panel {
       this.searchTimer = window.setTimeout(() => this.render(), SEARCH_PAUSE_MS);
     });
     this.tabs.addEventListener("scroll", () => this.updateTabFades(), { passive: true });
-    this.prevBtn.addEventListener("click", () => this.goTo(this.pageIndex - 1));
-    this.nextBtn.addEventListener("click", () => this.goTo(this.pageIndex + 1));
+    // A plain mouse wheel only scrolls vertically: let it move the strip sideways.
+    this.tabs.addEventListener(
+      "wheel",
+      (event) => {
+        if (event.deltaX || !event.deltaY || this.tabs.scrollWidth <= this.tabs.clientWidth) return;
+        event.preventDefault();
+        this.tabs.scrollLeft += event.deltaY;
+      },
+      { passive: false },
+    );
     this.tabs.addEventListener("click", (event) => {
       const tab = (event.target as Element).closest<HTMLElement>("[role=tab]");
       if (tab?.dataset.index) this.goTo(Number(tab.dataset.index));
@@ -652,8 +654,6 @@ export class Panel {
         this.tabs.scrollTo({ left: Math.max(0, target), behavior: reducedMotion() || silent ? "auto" : "smooth" });
       }
     }
-    this.prevBtn.disabled = index === 0;
-    this.nextBtn.disabled = index === this.pages.length - 1;
     if (this.sel.active && !this.pageIds().includes(this.sel.active)) this.sel = { ...this.sel, active: null };
     this.applySelection(!silent);
     if (!silent && this.pages.length > 1) this.announce(`${page.title} · ${page.count} task${page.count === 1 ? "" : "s"}`);
@@ -718,7 +718,7 @@ export class Panel {
         ),
       ),
     );
-    this.pager.hidden = this.pages.length < 2;
+    this.tabs.hidden = this.pages.length < 2;
     requestAnimationFrame(() => this.updateTabFades());
 
     // Pages. Rebuilding them would put every one back at the top, so carry the
@@ -771,9 +771,9 @@ export class Panel {
     const minutes = taskDurationMinutes(task);
     const preview = descriptionPreview(task.description);
     const meta = h("div", { class: "row-meta" });
-    if (due) meta.append(h("span", { class: `chip due ${due.tone}` }, icon("calendar"), due.label));
+    if (due) meta.append(h("span", { class: `chip due ${due.tone}` }, due.label));
     if (task.due?.is_recurring) meta.append(h("span", { class: "chip", title: "Recurring task" }, icon("recurring")));
-    if (minutes !== null) meta.append(h("span", { class: "chip", title: "Duration" }, icon("clock"), formatDuration(minutes)));
+    if (minutes !== null) meta.append(h("span", { class: "chip", title: "Duration" }, formatDuration(minutes)));
     for (const label of (task.labels ?? []).slice(0, 2)) meta.append(h("span", { class: "chip label" }, `@${label}`));
     const uiPriority = 5 - Math.min(4, Math.max(1, task.priority));
     const link = taskLink(task.id);
@@ -787,8 +787,8 @@ export class Panel {
     const row = h(
       "div",
       { class: "row", role: "option", id: `ttc-task-${task.id}`, "data-id": task.id, "aria-selected": "false", "aria-labelledby": open ? mainId : null },
-      h("span", { class: "grip", "aria-hidden": "true" }, icon("grip")),
-      h("span", { class: "ring", "data-p": String(uiPriority), title: priorityLabel(task.priority), "aria-hidden": "true" }),
+      // A square box, not Todoist's round one: here it selects the task, it does not complete it.
+      h("span", { class: "box", "data-p": String(uiPriority), title: priorityLabel(task.priority), "aria-hidden": "true" }, icon("check")),
       h(
         "div",
         { class: "row-main", id: mainId },
@@ -797,7 +797,6 @@ export class Panel {
         meta.childElementCount ? meta : null,
       ),
       open ?? h("span", {}),
-      h("span", { class: "sel-mark", "aria-hidden": "true" }, icon("check")),
     );
     if (depth) row.style.setProperty("--depth", String(depth));
     return row;
@@ -887,9 +886,13 @@ export class Panel {
     if (this.pages.length === 0) {
       this.countEl.textContent = "";
     } else if (selected > 0) {
-      this.countEl.replaceChildren(h("strong", {}, `${selected} selected`), " · drag onto the calendar");
+      const minutes = totalDurationMinutes(this.selectedTasks(), this.settings.defaultDuration);
+      this.countEl.replaceChildren(h("strong", {}, `${selected} selected`), h("span", {}, formatDuration(minutes)));
     } else {
-      this.countEl.textContent = "Select tasks, then drag them onto the calendar";
+      this.countEl.replaceChildren(
+        h("span", { class: "if-wide" }, "Drag tasks onto the calendar, or select a few"),
+        h("span", { class: "if-narrow" }, "Select tasks to schedule them"),
+      );
     }
   }
 
