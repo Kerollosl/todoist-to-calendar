@@ -438,7 +438,7 @@ export const TOAST_CSS = `
 .ttc[data-theme="dark"] .toast { background: #e3e3e3; color: #1f1f1f; --inverse-primary: #0b57d0; }
 .toast.error { box-shadow: inset 4px 0 0 #f28b82, var(--shadow); }
 .ttc[data-theme="dark"] .toast.error { box-shadow: inset 4px 0 0 #b3261e, var(--shadow); }
-.toast-body { flex: 1; min-width: 0; padding: 8px 0; }
+.toast-body { flex: 1; min-width: 0; padding: 8px 0; align-self: center; }
 .toast-message { font: 400 14px/20px var(--font); }
 .toast-details { margin: 6px 0 0; padding-left: 18px; font: 400 13px/18px var(--font); opacity: .86; }
 .toast-details li { overflow-wrap: anywhere; }

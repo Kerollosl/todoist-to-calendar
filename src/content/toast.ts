@@ -29,7 +29,8 @@ export class Toasts {
   readonly el: HTMLElement;
   private current: { node: HTMLElement; timer: number | undefined; undo: HTMLButtonElement | null; returnFocus: HTMLElement | null } | null = null;
 
-  constructor() {
+  /** `icons`: lead each message with a mark for its tone. */
+  constructor(private readonly icons = false) {
     this.el = h("div", { class: "toast-layer" });
   }
 
@@ -40,6 +41,7 @@ export class Toasts {
     const node = h(
       "div",
       { class: `toast ${options.tone}`, role: options.tone === "error" ? "alert" : "status", "aria-live": options.tone === "error" ? "assertive" : "polite" },
+      this.icons && h("span", { class: "toast-icon" }, icon(options.tone === "success" ? "check" : "warning")),
       h(
         "div",
         { class: "toast-body" },

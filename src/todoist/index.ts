@@ -35,7 +35,7 @@ function boot(): void {
   /** The page the "Mark complete" offer is about, while it is up. A new selection or page ends it. */
   let offer: { url: string; cleared: boolean } | null = null;
 
-  const toasts = new Toasts();
+  const toasts = new Toasts(true);
   const dock = new Dock(() => void copy(false));
   root.append(dock.el, toasts.el);
   const sort = new SortWithClaude((message, failed) => toasts.show({ tone: failed ? "error" : "success", message, timeoutMs: failed ? null : 8000 }));
@@ -83,7 +83,7 @@ function boot(): void {
       toasts.show({
         tone: missed > 0 ? "info" : "success",
         message: missed > 0 ? `Copied ${tasks.length} of ${plural(expected, "task")}. The rest couldn't be read.` : `Copied ${plural(tasks.length, "task")}`,
-        actions: [{ label: "Mark complete", run: () => complete(tasks) }],
+        actions: [{ label: "Mark complete", primary: true, run: () => complete(tasks) }],
         timeoutMs: 12_000,
         focus: fromKeyboard,
       });
@@ -120,6 +120,7 @@ function boot(): void {
       }
     }
     if (settings.todoistBar && count > 0) addPriorityButton();
+    watchPageSize();
     if (busy) return; // reading the board changes what is drawn
     if (settings.todoistBar && count > 0) dock.show(count);
     else dock.hide();
@@ -150,6 +151,16 @@ function boot(): void {
     if (records.some(news)) scheduleCheck();
   }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-selected", "class"] });
   window.addEventListener("resize", scheduleCheck);
+  // The sidebar slides open and shut, which moves the toolbar for a while after the page last changed.
+  const pageResized = new ResizeObserver(scheduleCheck);
+  let watchedPage: Element | null = null;
+  function watchPageSize(): void {
+    const page = document.querySelector(TODOIST.selectionToolbar)?.parentElement ?? null;
+    if (page === watchedPage) return;
+    pageResized.disconnect();
+    watchedPage = page;
+    if (page) pageResized.observe(page);
+  }
 
   async function loadSettings(): Promise<void> {
     settings = await getSettings();

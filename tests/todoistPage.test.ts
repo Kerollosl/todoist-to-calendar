@@ -91,6 +91,36 @@ describe("the buttons", () => {
     await vi.waitFor(() => expect(one(".dock")!.hidden).toBe(true));
   });
 
+  it("put Copy beside the compact toolbar when there is room, else above it", async () => {
+    const box = (left: number, width: number) => ({ left, width, top: 700, height: 56, right: left + width, bottom: 756 }) as DOMRect;
+    let page = box(280, 560);
+    let bar = box(367, 386);
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      return this.matches('[data-testid="multi-select-toolbar"]') ? bar : page;
+    };
+    try {
+      const at = async (pageWidth: number, barWidth: number) => {
+        page = box(280, pageWidth);
+        bar = box(280 + (pageWidth - barWidth) / 2, barWidth);
+        select("a");
+        window.dispatchEvent(new Event("resize"));
+        await new Promise((done) => setTimeout(done, 200));
+        return [one(".dock")!.className, document.documentElement.hasAttribute("data-ttc-copy-beside")];
+      };
+      expect(await at(560, 386)).toEqual(["dock beside", true]);
+      expect(one(".dock")!.style.getPropertyValue("--dock-left")).toBe("707px"); // 8px right of the moved toolbar
+      expect(one(".dock button")!.getAttribute("aria-label")).toBe("Copy 1 task");
+      expect(await at(431, 386)).toEqual(["dock small", false]);
+      expect(await at(1164, 692)).toEqual(["dock", false]);
+      await at(560, 386);
+      select();
+      await vi.waitFor(() => expect(document.documentElement.hasAttribute("data-ttc-copy-beside")).toBe(false));
+    } finally {
+      Element.prototype.getBoundingClientRect = real;
+    }
+  });
+
   it("include one Priority button in Todoist's own toolbar, which opens its More actions", async () => {
     select("a");
     await vi.waitFor(() => expect(document.querySelectorAll(".ttc-priority-button")).toHaveLength(1));
